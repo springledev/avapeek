@@ -51,6 +51,22 @@ const registerLink = computed(() => {
   return { path: '/register', query }
 })
 
+/** Set by the reset-password page after a successful reset. */
+const resetNotice = computed(() => {
+  if (route.query.reset === 'recovered') {
+    const lost = Number(route.query.lost ?? 0)
+    const lostNote =
+      lost > 0
+        ? ` ${lost} ${lost === 1 ? "album couldn't" : "albums couldn't"} be recovered. A family admin can share ${lost === 1 ? 'it' : 'them'} with you again.`
+        : ''
+    return `Your new password is set. Sign in with it now.${lostNote}`
+  }
+  if (route.query.reset === 'new-keys') {
+    return 'Your new password is set. Sign in, then ask a family admin to share your albums with you again.'
+  }
+  return null
+})
+
 const mfaSubtitle = computed(() => {
   switch (mfaMethod.value) {
     case 'passkey':
@@ -263,6 +279,10 @@ watch([step, mfaMethod], focusCodeInput)
         Your session expired. Please sign in again to access your photos.
       </div>
 
+      <div v-if="resetNotice" class="login__warning" role="status" data-testid="reset-notice">
+        {{ resetNotice }}
+      </div>
+
       <div v-if="serverError" class="login__error" role="alert">
         {{ serverError }}
       </div>
@@ -325,6 +345,12 @@ watch([step, mfaMethod], focusCodeInput)
           Sign in
         </UiButton>
       </form>
+
+      <div class="login__options">
+        <router-link to="/reset-password" class="login__option login__option--link">
+          Forgot password?
+        </router-link>
+      </div>
 
       <div v-if="showRegisterLink" class="login__footer">
         <span class="login__footer-text">New here?</span>
@@ -671,6 +697,12 @@ watch([step, mfaMethod], focusCodeInput)
   cursor: pointer;
   padding: var(--space-2);
   min-height: var(--target-min);
+}
+
+.login__option--link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .login__option:hover:not(:disabled) {

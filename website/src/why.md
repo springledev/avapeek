@@ -29,7 +29,7 @@ Features and policies of other services change, so check their current terms.
 
 ## Trade-offs
 
-- **No password reset.** A forgotten password cannot be recovered, though a relative can invite you again. See [password loss](/security#password-loss).
+- **Keep your recovery key.** With it, a forgotten password costs nothing. Without it, a reset gives you new keys and family admins share each album with you again. See [password loss](/security#password-loss).
 - **Fewer features** than big photo services: no face recognition, no automatic albums, no native app store app.
 - **Self-hosting takes some effort.** You need a small server and look after updates and backups. A [hosted version](/hosted) is planned.
 - **A young project** that has not been independently audited yet.

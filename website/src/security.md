@@ -63,7 +63,9 @@ Some details are needed to run the app and are not encrypted today: account emai
 
 ## Password loss
 
-There is no password reset. Your password is the only way to unlock your keys, so a forgotten password means your copy of the keys is gone. Another family member who still has access can invite you again with a new account, and you will see the same photos.
+Your password unlocks your keys, so nobody can simply reset it. Save a **recovery key** in Settings → Security: with it, "Forgot password?" lets you choose a new password and keep everything.
+
+Without a recovery key, an album owner can send you a password reset link. You get new keys, so family admins share each album with you again, and albums only you could open are lost. The link works for 24 hours, and the key is in the part after `#`, so the server never logs it.
 
 Back up your database if you self-host. It holds the locked keys, and the photos cannot be opened without it.
 

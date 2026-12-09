@@ -19,7 +19,7 @@ Invite links stop working after **7 days**. If yours has expired, ask the person
 Choose your name, enter your email address and pick a password of at least 8 characters.
 
 ::: warning Write your password down
-Your password is the key to the photos. Nobody can see it or reset it, not even the person who runs Avapeek. Keep it in a password manager or written down somewhere safe at home.
+Your password is the key to the photos. Nobody can see it, not even the person who runs Avapeek. Keep it in a password manager or written down somewhere safe at home, and once you are in, save a **recovery key** in Settings → Security.
 :::
 
 ## 3. Wait a moment for access
@@ -55,7 +55,9 @@ You can scroll through the photos, open them full size and leave comments. Depen
 
 ## I forgot my password
 
-Because nobody can reset it, a forgotten password means that account cannot open the photos any more. Ask a family member who still has access to send you a new invite, and create a new account with it. Once they have shared access again, you can see the same photos as before.
+If you saved a recovery key, tap **Forgot password?** on the sign-in page, enter it and choose a new password. Everything stays as it was.
+
+No recovery key? Ask the person who made the album to send you a password reset link. After you use it, they need to approve you again before you can see the photos, the same as when you first joined.
 
 ## Is this private?
 

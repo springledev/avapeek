@@ -24,7 +24,7 @@ Photos, EXIF data, tags and comments are encrypted in the browser before they ar
 <figure><img class="shot-light" src="../../docs/screenshots/mobile-family-light.png" alt="Settings for one child, listing family members and their roles" width="780" height="1688" loading="lazy"><img class="shot-dark" src="../../docs/screenshots/mobile-family-dark.png" alt="Settings for one child, listing family members and their roles" width="780" height="1688" loading="lazy"><figcaption>One family per child</figcaption></figure>
 </div>
 
-Two things to know up front: there is **no password reset**, and the project has **not been independently audited** yet. More in [Why Avapeek?](/why)
+Two things to know up front: **save your recovery key**, because without it a forgotten password means your family has to share each album with you again, and the project has **not been independently audited** yet. More in [Why Avapeek?](/why)
 
 ## Quickstart
 

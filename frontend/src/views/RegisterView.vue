@@ -214,8 +214,9 @@ async function handleSubmit() {
       <div class="register__security">
         <Shield :size="20" aria-hidden="true" />
         <span>
-          Your password is the key to your photos. We can't see it or reset it — if you forget
-          it, your photos can't be recovered.
+          Your password is the key to your photos. We can't see it, so after signing up, save a
+          recovery key in Settings → Security. Without one, a forgotten password can cost you
+          photos.
         </span>
       </div>
       <div v-if="serverError" class="register__error" role="alert">{{ serverError }}</div>
