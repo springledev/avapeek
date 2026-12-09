@@ -13,7 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 class ChildController extends Controller
 {
@@ -25,11 +24,6 @@ class ChildController extends Controller
     private const BASE64_PATTERN = '/^[A-Za-z0-9+\/]+={0,2}$/';
 
     private const IV_PATTERN = '/^[0-9a-f]{32}$/';
-
-    private const AVATAR_PALETTE = [
-        '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
-        '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
-    ];
 
     public function index(Request $request): JsonResponse
     {
@@ -64,18 +58,18 @@ class ChildController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate($this->encryptedDetailRules());
+        $validated = $request->validate(self::encryptedDetailRules());
 
         $child = Child::create([
             'name_enc' => $validated['name_enc'],
             'iv_name' => $validated['iv_name'],
-            'slug' => $this->generateUniqueSlug(),
+            'slug' => Child::generateUniqueSlug(),
             'birth_date_enc' => $validated['birth_date_enc'] ?? null,
             'iv_birth_date' => $validated['iv_birth_date'] ?? null,
             'created_by' => $request->user()->id,
         ]);
 
-        $child->avatar_color = self::AVATAR_PALETTE[$child->id % count(self::AVATAR_PALETTE)];
+        $child->avatar_color = Child::paletteColorFor($child->id);
         $child->save();
 
         ChildUser::create([
@@ -92,7 +86,7 @@ class ChildController extends Controller
     {
         Gate::authorize('update', $child);
 
-        $validated = $request->validate($this->encryptedDetailRules());
+        $validated = $request->validate(self::encryptedDetailRules());
 
         $child->update([
             'name_enc' => $validated['name_enc'],
@@ -241,7 +235,7 @@ class ChildController extends Controller
      *
      * @return array<string, list<string>>
      */
-    private function encryptedDetailRules(): array
+    public static function encryptedDetailRules(): array
     {
         return [
             'name_enc' => ['required', 'string', 'max:1024', 'regex:'.self::BASE64_PATTERN],
@@ -249,17 +243,5 @@ class ChildController extends Controller
             'birth_date_enc' => ['nullable', 'string', 'max:512', 'regex:'.self::BASE64_PATTERN],
             'iv_birth_date' => ['nullable', 'required_with:birth_date_enc', 'string', 'regex:'.self::IV_PATTERN],
         ];
-    }
-
-    /**
-     * Random, never derived from the child's name.
-     */
-    private function generateUniqueSlug(): string
-    {
-        do {
-            $slug = Str::lower(Str::random(10));
-        } while (Child::where('slug', $slug)->exists());
-
-        return $slug;
     }
 }

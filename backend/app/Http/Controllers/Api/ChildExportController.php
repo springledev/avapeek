@@ -86,6 +86,8 @@ class ChildExportController extends Controller
                 'author_name' => $comment->user?->display_name,
                 'body_encrypted' => $comment->body_encrypted,
                 'iv_body' => $comment->iv_body,
+                'original_author_enc' => $comment->original_author_enc,
+                'iv_original_author' => $comment->iv_original_author,
                 'created_at' => $comment->created_at?->toIso8601String(),
             ])->values(),
             'meta' => ['next_after_id' => $hasMore ? $page->last()->id : null],
@@ -107,6 +109,9 @@ class ChildExportController extends Controller
             'width' => $photo->width,
             'height' => $photo->height,
             'iv_original' => $photo->iv_original,
+            'iv_thumbnail' => $photo->iv_thumbnail,
+            'lqip_encrypted' => $photo->lqip_encrypted,
+            'iv_lqip' => $photo->iv_lqip,
             'name_encrypted' => $photo->name_encrypted,
             'iv_name' => $photo->iv_name,
             'exif_encrypted' => $photo->exif_encrypted,
@@ -123,6 +128,7 @@ class ChildExportController extends Controller
             'encrypted_pek' => $pivot?->encrypted_pek,
             'iv_pek' => $pivot?->iv_pek,
             'presigned_url' => $this->storageService->presignedUrl($photo->original_path, self::PRESIGN_MINUTES),
+            'thumbnail_url' => $this->storageService->presignedUrl($photo->thumbnail_path, self::PRESIGN_MINUTES),
         ];
     }
 }

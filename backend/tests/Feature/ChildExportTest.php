@@ -76,10 +76,12 @@ describe('GET /api/children/{child}/export/photos', function () {
             ->and($row['tags'][0])->not->toHaveKey('name')
             ->and($row)->not->toHaveKey('children')
             ->and($row)->not->toHaveKeys(['original_path', 'thumbnail_path'])
-            ->and($row['presigned_url'])->toBeString()->not->toBeEmpty();
+            ->and($row['presigned_url'])->toBeString()->not->toBeEmpty()
+            ->and($row['thumbnail_url'])->toBeString()->not->toBeEmpty()
+            ->and($row)->toHaveKeys(['iv_thumbnail', 'lqip_encrypted', 'iv_lqip']);
     });
 
-    it('signs the original url for at least 15 minutes', function () {
+    it('signs the original and thumbnail urls for at least 15 minutes', function () {
         [$user, $child] = exportFamily();
         exportPhoto($user, [$child]);
 
@@ -93,8 +95,9 @@ describe('GET /api/children/{child}/export/photos', function () {
 
         $this->actingAs($user, 'sanctum')->getJson("/api/children/{$child->id}/export/photos")->assertOk();
 
-        expect($expiries)->toHaveCount(1)
-            ->and($expiries[0]->gte(now()->addMinutes(15)))->toBeTrue();
+        expect($expiries)->toHaveCount(2)
+            ->and($expiries[0]->gte(now()->addMinutes(15)))->toBeTrue()
+            ->and($expiries[1]->gte(now()->addMinutes(15)))->toBeTrue();
     });
 
     it('lets any member export but rejects non-members and unknown children', function () {
@@ -212,6 +215,7 @@ describe('GET /api/children/{child}/export/comments', function () {
             ->and($row['author_name'])->toBe($user->display_name)
             ->and($row['body_encrypted'])->toBe($mine->body_encrypted)
             ->and($row['iv_body'])->toBe($mine->iv_body)
+            ->and($row)->toHaveKeys(['original_author_enc', 'iv_original_author'])
             ->and($row)->not->toHaveKey('body');
     });
 
