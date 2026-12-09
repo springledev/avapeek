@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MSG } from '@/lib/messages'
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useChildStore } from '@/stores/child'
 import { useAuthStore } from '@/stores/auth'
@@ -11,6 +11,8 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiSheet from '@/components/ui/UiSheet.vue'
 import UiLoadError from '@/components/ui/UiLoadError.vue'
 import ChildExportSheet from '@/components/ChildExportSheet.vue'
+import AlbumArchiveExportSheet from '@/components/AlbumArchiveExportSheet.vue'
+import ChildShareLinks from '@/components/share/ChildShareLinks.vue'
 import PasswordConfirmSheet from '@/components/PasswordConfirmSheet.vue'
 import AdminPendingAccessBanner from '@/components/AdminPendingAccessBanner.vue'
 import { invalidatePendingGrants } from '@/services/pending-grants'
@@ -50,6 +52,7 @@ const sortedMembers = computed(() =>
 const pendingChildInvites = ref<
   Array<{
     id: number
+    child_id: number
     role: string
     relationship: string | null
     token: string
@@ -77,6 +80,7 @@ const isSaving = ref(false)
 const today = new Date().toISOString().split('T')[0]
 
 const showExportSheet = ref(false)
+const showArchiveSheet = ref(false)
 
 const showDeleteSheet = ref(false)
 const deleteConfirmName = ref('')
@@ -167,7 +171,7 @@ async function fetchPendingInvites() {
   try {
     const invites = await loadPendingInvites()
     pendingChildInvites.value = invites.filter(
-      (i: { child_name: string }) => i.child_name === child.value?.name,
+      (i: { child_id: number }) => i.child_id === child.value?.id,
     )
   } catch {
     /**/
@@ -250,6 +254,90 @@ const canRemoveSelected = computed(
     selectedMember.value.role !== 'owner' &&
     (currentUserRole.value === 'owner' || selectedMember.value.role === 'member'),
 )
+
+const canResetSelected = computed(
+  () =>
+    currentUserRole.value === 'owner' &&
+    !!selectedMember.value &&
+    !selectedIsSelf.value &&
+    selectedMember.value.role !== 'owner',
+)
+
+/** Null when no reset link is pending or the pending one has expired. */
+function activeResetLinkUntil(member: ChildMember): string | null {
+  const expiresAt = member.reset_link_expires_at
+  if (!expiresAt || new Date(expiresAt).getTime() <= Date.now()) return null
+  return new Date(expiresAt).toLocaleString()
+}
+
+const resetStep = ref<'confirm' | 'link' | null>(null)
+/** The reset URL holds the token: kept only here and cleared when the sheet closes. */
+const resetLink = ref('')
+const resetLinkExpiresAt = ref('')
+const isCreatingResetLink = ref(false)
+
+function setMemberResetExpiry(memberId: number, expiresAt: string | null) {
+  members.value = members.value.map((m) =>
+    m.id === memberId ? { ...m, reset_link_expires_at: expiresAt } : m,
+  )
+  if (selectedMember.value?.id === memberId) {
+    selectedMember.value = { ...selectedMember.value, reset_link_expires_at: expiresAt }
+  }
+}
+
+function startResetLink() {
+  resetStep.value = 'confirm'
+}
+
+async function createResetLink() {
+  const member = selectedMember.value
+  if (!member) return
+  isCreatingResetLink.value = true
+  try {
+    const { data } = await api.post<{ data: { token: string; expires_at: string } }>(
+      `/children/${childId.value}/members/${member.id}/password-reset`,
+    )
+    resetLink.value = `${window.location.origin}/reset-password#t=${data.data.token}`
+    resetLinkExpiresAt.value = new Date(data.data.expires_at).toLocaleString()
+    setMemberResetExpiry(member.id, data.data.expires_at)
+    resetStep.value = 'link'
+  } catch (err: unknown) {
+    toast.error(apiErrorMessage(err, "Couldn't create a reset link — try again"))
+  } finally {
+    isCreatingResetLink.value = false
+  }
+}
+
+function copyResetLink() {
+  navigator.clipboard
+    .writeText(resetLink.value)
+    .then(() => toast.success('Link copied.'))
+    .catch(() => toast.error("Couldn't copy the link — select it and copy it by hand"))
+}
+
+function closeResetSheet() {
+  const wasShowingLink = resetStep.value === 'link'
+  resetStep.value = null
+  resetLink.value = ''
+  resetLinkExpiresAt.value = ''
+  if (wasShowingLink) closeMemberSheet()
+}
+
+async function cancelResetLink() {
+  const member = selectedMember.value
+  if (!member) return
+  try {
+    await api.delete(`/children/${childId.value}/members/${member.id}/password-reset`)
+    setMemberResetExpiry(member.id, null)
+    toast.success('Reset link cancelled. It no longer works.')
+  } catch (err: unknown) {
+    toast.error(apiErrorMessage(err, "Couldn't cancel the link — try again"))
+  }
+}
+
+onBeforeUnmount(() => {
+  resetLink.value = ''
+})
 
 function openMemberSheet(member: ChildMember) {
   if (!memberHasActions(member)) return
@@ -457,6 +545,13 @@ function formatLastActive(dateStr: string | null): string {
                   · {{ formatLastActive(member.last_active) }}</span
                 >
               </p>
+              <p
+                v-if="activeResetLinkUntil(member)"
+                class="child-settings__member-role"
+                data-testid="reset-link-active"
+              >
+                Reset link active until {{ activeResetLinkUntil(member) }}
+              </p>
             </div>
             <span
               v-if="canManageMembers && member.awaiting_key"
@@ -498,10 +593,23 @@ function formatLastActive(dateStr: string | null): string {
       </div>
 
       <div class="child-settings__section">
+        <ChildShareLinks :child-id="childId" />
+      </div>
+
+      <div class="child-settings__section">
         <h3 class="child-settings__section-title">Export</h3>
-        <UiButton variant="subtle" @click="showExportSheet = true">
-          Download all photos
-        </UiButton>
+        <div class="child-settings__export-actions">
+          <UiButton variant="subtle" @click="showExportSheet = true">
+            Download all photos
+          </UiButton>
+          <UiButton
+            v-if="childStore.hasOwnKey(child.id)"
+            variant="subtle"
+            @click="showArchiveSheet = true"
+          >
+            Move / back up album
+          </UiButton>
+        </div>
       </div>
 
       <div v-if="canDelete" class="child-settings__section">
@@ -541,7 +649,7 @@ function formatLastActive(dateStr: string | null): string {
   <div v-else class="child-settings__not-found">Child not found.</div>
 
   <UiSheet
-    :open="selectedMember !== null && !showTransferSheet"
+    :open="selectedMember !== null && !showTransferSheet && resetStep === null"
     :title="selectedMember?.display_name ?? ''"
     @close="closeMemberSheet"
   >
@@ -588,10 +696,64 @@ function formatLastActive(dateStr: string | null): string {
           </p>
           <UiButton variant="subtle" @click="startTransfer">Transfer ownership</UiButton>
         </template>
+        <template v-if="canResetSelected">
+          <template v-if="activeResetLinkUntil(selectedMember)">
+            <p class="invite-sheet__hint" data-testid="member-reset-link-active">
+              Reset link active until {{ activeResetLinkUntil(selectedMember) }}
+            </p>
+            <UiButton variant="ghost" data-testid="cancel-reset-link" @click="cancelResetLink">
+              Cancel link
+            </UiButton>
+          </template>
+          <UiButton variant="subtle" data-testid="create-reset-link" @click="startResetLink">
+            Create password reset link
+          </UiButton>
+        </template>
         <UiButton v-if="canRemoveSelected" variant="danger" @click="removeSelectedMember">
           Remove from family
         </UiButton>
       </template>
+    </div>
+  </UiSheet>
+
+  <UiSheet
+    :open="resetStep === 'confirm'"
+    title="Create a password reset link?"
+    @close="closeResetSheet"
+  >
+    <div class="member-sheet" data-testid="reset-link-confirm">
+      <p class="invite-sheet__hint">
+        Only do this if {{ selectedMember?.display_name }} asked you to. They'll get new encryption
+        keys: you and other admins will need to re-share each album with them, and albums only they
+        could see are lost unless they use their recovery key instead.
+      </p>
+      <UiButton
+        variant="danger"
+        :loading="isCreatingResetLink"
+        data-testid="confirm-reset-link"
+        @click="createResetLink"
+      >
+        Create link
+      </UiButton>
+      <UiButton variant="ghost" :disabled="isCreatingResetLink" @click="closeResetSheet">
+        Cancel
+      </UiButton>
+    </div>
+  </UiSheet>
+
+  <UiSheet :open="resetStep === 'link'" title="Password reset link">
+    <div class="invite-sheet__result" data-testid="reset-link-sheet">
+      <p class="child-settings__reset-link" data-testid="reset-link-url">{{ resetLink }}</p>
+      <UiButton variant="subtle" @click="copyResetLink">Copy</UiButton>
+      <p class="invite-sheet__hint">Expires {{ resetLinkExpiresAt }}.</p>
+      <p class="invite-sheet__hint">
+        Send this to {{ selectedMember?.display_name }} yourself, through a channel you trust (in
+        person, a call, your usual messenger). Anyone with this link can take over their account
+        for 24 hours.
+      </p>
+      <UiButton variant="accent" data-testid="reset-link-done" @click="closeResetSheet">
+        Done
+      </UiButton>
     </div>
   </UiSheet>
 
@@ -612,6 +774,13 @@ function formatLastActive(dateStr: string | null): string {
     :open="showExportSheet"
     :child="{ id: child.id, name: child.name }"
     @close="showExportSheet = false"
+  />
+
+  <AlbumArchiveExportSheet
+    v-if="child"
+    :open="showArchiveSheet"
+    :child="{ id: child.id, name: child.name }"
+    @close="showArchiveSheet = false"
   />
 
   <UiSheet :open="showEditSheet" title="Edit profile" @close="showEditSheet = false">
@@ -749,6 +918,12 @@ function formatLastActive(dateStr: string | null): string {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
+}
+
+.child-settings__export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
 .child-settings__section-title {
@@ -981,6 +1156,19 @@ function formatLastActive(dateStr: string | null): string {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.child-settings__reset-link {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .invite-sheet__link-row {

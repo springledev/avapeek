@@ -149,7 +149,7 @@ A small `cloudflared` container makes an outbound connection to Cloudflare, so y
 
 Things worth knowing:
 
-- **What Cloudflare can see.** Cloudflare terminates HTTPS, so it handles the same traffic your server does: ciphertext, but also account emails, child names and other plaintext metadata, your one-way auth hash and session tokens. It also delivers the app's code to the browser, so like the operator of the server it would be in a position to alter it. If that does not fit your [threat model](security.md), use a VPN or your own reverse proxy.
+- **What Cloudflare can see.** Cloudflare terminates HTTPS, so it handles the same traffic your server does: ciphertext, but also account emails and other plaintext metadata, your one-way auth hash and session tokens. It also delivers the app's code to the browser, so like the operator of the server it would be in a position to alter it. If that does not fit your [threat model](security.md), use a VPN or your own reverse proxy.
 - **Upload size.** Cloudflare's Free and Pro plans accept requests up to 100 MB, above Avapeek's 64 MB limit, so photos are not affected.
 - **Features that rewrite pages.** Turn off Cloudflare features that inject scripts, such as Rocket Loader. Avapeek's Content-Security-Policy blocks them and they can break the app.
 - **Availability.** If Cloudflare or your home connection is down, so is the app. Keep your [backups](#backups) outside your home.
@@ -258,7 +258,7 @@ What to back up:
 1. **Database: automatic.** The `scheduler` container runs `php artisan backup:database` every night at 02:30 UTC. It runs `pg_dump --format=custom`, uploads the dump to `backups/db/avapeek-<UTC timestamp>.dump` on the backup disk, then deletes dumps older than `BACKUP_RETENTION_DAYS` (default 14; the newest 3 are always kept). Nothing extra to start: it uses the existing scheduler. Settings are in [configuration](configuration.md#database-backups).
 
    - **Use a separate destination.** By default dumps go into the photo bucket, so one incident loses both. Set `BACKUP_AWS_BUCKET` (and the other `BACKUP_AWS_*` values) to a different bucket or provider. The command prints a WARNING while backups share the photo bucket.
-   - **The dump is sensitive.** It contains wrapped keys (password guessing against a leaked dump is possible, see [security](security.md)) and **plaintext** emails, child names and invite data. Protect the destination, or set `BACKUP_AGE_RECIPIENT=age1...` to encrypt each dump with [age](https://github.com/FiloSottile/age). Generate the key pair on your own machine (`age-keygen -o key.txt`), put only the public recipient on the server and keep `key.txt` offline. Without that key encrypted dumps are unrecoverable.
+   - **The dump is sensitive.** It contains wrapped keys (password guessing against a leaked dump is possible, see [security](security.md)) and **plaintext** emails and invite data. Protect the destination, or set `BACKUP_AGE_RECIPIENT=age1...` to encrypt each dump with [age](https://github.com/FiloSottile/age). Generate the key pair on your own machine (`age-keygen -o key.txt`), put only the public recipient on the server and keep `key.txt` offline. Without that key encrypted dumps are unrecoverable.
    - **Run and check it by hand:**
 
      ```sh

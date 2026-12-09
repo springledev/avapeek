@@ -9,6 +9,7 @@ use App\Services\AuthSessionService;
 use App\Services\PushBatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class EncryptionKeysController extends Controller
@@ -29,13 +30,15 @@ class EncryptionKeysController extends Controller
      * The client generates (or re-wraps a shared) DEK client-side, then
      * uploads the wrapped version. A key shared to the user's public key is
      * replaced by its KEK-wrapped form; an existing KEK-wrapped key is never
-     * overwritten.
+     * overwritten. An optional recovery copy (the DEK wrapped with the user's
+     * own public key) is saved with it.
      */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'child_id' => ['required', 'integer', 'exists:children,id'],
             'wrapped_dek' => ['required', 'string', 'max:2000'],
+            'recovery_dek' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
         $user = $request->user();
@@ -70,6 +73,7 @@ class EncryptionKeysController extends Controller
             [
                 'encrypted_dek' => $validated['wrapped_dek'],
                 'wrap_type' => EncryptionKey::WRAP_KEK,
+                'recovery_dek' => $validated['recovery_dek'] ?? null,
             ]
         );
 
@@ -80,6 +84,46 @@ class EncryptionKeysController extends Controller
                 'key_version' => 1,
             ],
         ], 201);
+    }
+
+    /**
+     * Add recovery copies to the user's own KEK-wrapped keys.
+     *
+     * A recovery copy is the DEK wrapped with the user's own public key, so a
+     * recovery key can open it after a forgotten password. Copies are only added,
+     * never replaced: a stolen session must not be able to swap in garbage. Items
+     * for rows that don't exist, aren't KEK-wrapped, belong to someone else or
+     * already have a copy are skipped.
+     */
+    public function storeRecoveryCopies(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'keys' => ['present', 'array', 'max:500'],
+            'keys.*.child_id' => ['required', 'integer'],
+            'keys.*.key_version' => ['required', 'integer'],
+            'keys.*.recovery_dek' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $user = $request->user();
+
+        $updated = DB::transaction(function () use ($user, $validated): int {
+            $updated = 0;
+
+            foreach ($validated['keys'] as $key) {
+                $updated += EncryptionKey::where('user_id', $user->id)
+                    ->where('child_id', $key['child_id'])
+                    ->where('key_version', $key['key_version'])
+                    ->where('wrap_type', EncryptionKey::WRAP_KEK)
+                    ->whereNull('recovery_dek')
+                    ->update(['recovery_dek' => $key['recovery_dek']]);
+            }
+
+            return $updated;
+        });
+
+        return response()->json([
+            'data' => ['updated' => $updated],
+        ]);
     }
 
     /**
@@ -128,6 +172,8 @@ class EncryptionKeysController extends Controller
      *
      * The client shows these to the admin, who approves or declines each one.
      * The display name is what the server says it is, so it isn't proof of identity.
+     * `keys_reset_at` is set when the member's keys were replaced by an admin reset
+     * link, so the client can warn before re-sharing.
      */
     public function pendingGrants(Request $request): JsonResponse
     {
@@ -150,12 +196,13 @@ class EncryptionKeysController extends Controller
             ->where('child_users.user_id', '!=', $user->id)
             ->whereNotNull('users.encrypted_private_key')
             ->whereNull('encryption_keys.id')
-            ->get(['child_users.child_id', 'child_users.user_id', 'users.display_name', 'users.public_key'])
+            ->get(['child_users.child_id', 'child_users.user_id', 'users.display_name', 'users.public_key', 'users.keys_reset_at'])
             ->map(fn (object $row): array => [
                 'child_id' => (int) $row->child_id,
                 'user_id' => (int) $row->user_id,
                 'display_name' => $row->display_name,
                 'public_key' => $row->public_key,
+                'keys_reset_at' => $row->keys_reset_at !== null ? Carbon::parse($row->keys_reset_at)->toISOString() : null,
             ]);
 
         return response()->json([

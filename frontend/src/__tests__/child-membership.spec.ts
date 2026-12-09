@@ -80,6 +80,10 @@ function makeChild(role: string): Child {
   return {
     id: 7,
     slug: 'emma',
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: 'Emma',
     birth_date: null,
     avatar_color: '#FF6B6B',
@@ -256,6 +260,7 @@ describe('child membership', () => {
       expect(sheetActions(wrapper)).toEqual([
         'Make member',
         'Transfer ownership',
+        'Create password reset link',
         'Remove from family',
       ])
     })
@@ -267,6 +272,7 @@ describe('child membership', () => {
         'Make view only',
         'Make admin',
         'Transfer ownership',
+        'Create password reset link',
         'Remove from family',
       ])
     })

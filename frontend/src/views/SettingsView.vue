@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Bell,
   LogOut,
+  LifeBuoy,
 } from '@lucide/vue'
 import { api } from '@/services/api'
 import { fetchPendingInvites as loadPendingInvites, invalidatePendingInvites } from '@/services/pending-invites'
@@ -20,6 +21,7 @@ import { toast } from 'vue-sonner'
 import { signOut } from '@/lib/sign-out'
 import { copyInviteLink } from '@/lib/util'
 import { useChildStore } from '@/stores/child'
+import { useAuthStore } from '@/stores/auth'
 import { useGridDensity, type FeedDensity } from '@/composables/useGridDensity'
 import { useDarkMode } from '@/composables/useDarkMode'
 import { usePushNotifications } from '@/composables/usePushNotifications'
@@ -28,6 +30,9 @@ import QuotaBar from '@/components/QuotaBar.vue'
 const appVersion = __APP_VERSION__
 const route = useRoute()
 const childStore = useChildStore()
+const authStore = useAuthStore()
+/** Strictly false: undefined means a session cached before recovery keys existed. */
+const needsRecoveryKey = computed(() => authStore.user?.has_recovery_key === false)
 const { density, setDensity } = useGridDensity()
 const { isDark, toggle: toggleDark } = useDarkMode()
 const push = usePushNotifications()
@@ -45,7 +50,7 @@ const isAdmin = computed(() =>
 const pendingInvites = ref<
   Array<{
     id: number
-    child_name: string
+    child_id: number
     role: string
     relationship: string | null
     token: string
@@ -111,6 +116,23 @@ onMounted(() => {
     <h1 v-if="!hasSubRoute" class="settings__title">Settings</h1>
 
     <div v-if="!hasSubRoute" class="settings__sections">
+      <router-link
+        v-if="needsRecoveryKey"
+        to="/settings/security"
+        class="settings__row settings__row--nudge"
+        data-testid="recovery-key-nudge"
+      >
+        <div class="settings__icon settings__icon--accent">
+          <LifeBuoy :size="20" />
+        </div>
+        <div class="settings__text">
+          <p class="settings__desc settings__desc--nudge">
+            Set up a recovery key so a forgotten password doesn't lock you out of your photos
+          </p>
+        </div>
+        <ChevronRight :size="20" class="settings__chevron" />
+      </router-link>
+
       <router-link to="/settings/profile" class="settings__row">
         <div class="settings__icon settings__icon--accent">
           <User :size="20" />
@@ -128,7 +150,7 @@ onMounted(() => {
         </div>
         <div class="settings__text">
           <p class="settings__label">Security</p>
-          <p class="settings__desc">Extra lock, authenticator, recovery codes</p>
+          <p class="settings__desc">Recovery key, extra lock, authenticator</p>
         </div>
         <ChevronRight :size="20" class="settings__chevron" />
       </router-link>
@@ -229,7 +251,7 @@ onMounted(() => {
       <h3 class="settings__invites-title">Pending invites</h3>
       <div v-for="inv in pendingInvites" :key="inv.id" class="settings__invite-row">
         <div>
-          <span class="settings__invite-name">{{ inv.child_name }}</span>
+          <span class="settings__invite-name">{{ childStore.childName(inv.child_id) }}</span>
           <span class="settings__invite-meta"
             >{{ inv.role }}<span v-if="inv.relationship"> · {{ inv.relationship }}</span></span
           >
@@ -376,6 +398,14 @@ a.settings__row:hover {
   font-size: var(--text-meta);
   color: var(--color-ink-soft);
   margin: 0;
+}
+
+.settings__row--nudge {
+  border-color: var(--color-accent);
+}
+
+.settings__desc--nudge {
+  color: var(--color-ink);
 }
 
 .settings__chevron {

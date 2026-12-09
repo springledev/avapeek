@@ -82,6 +82,8 @@ class CommentController extends Controller
             'author_name' => $comment->user->display_name,
             'body_encrypted' => $comment->body_encrypted,
             'iv_body' => $comment->iv_body,
+            'original_author_enc' => $comment->original_author_enc,
+            'iv_original_author' => $comment->iv_original_author,
             'created_at' => $comment->created_at->toIso8601String(),
         ];
     }

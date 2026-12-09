@@ -52,13 +52,14 @@ Encrypted on your device, so the server cannot read them:
 - photos, thumbnails and blur-up previews
 - EXIF data, including location
 - original filenames
+- your children's names and birth dates
 - tag names
 - comments
 - your password and every key
 
 ## What the server can see
 
-Some details are needed to run the app and are not encrypted today: account emails and names, child names and birth dates, who belongs to which family, and when photos were taken and how big they are. Anyone with the database can see that a family has 40 photos from last June, but not what is in them.
+Some details are needed to run the app and are not encrypted today: account emails and names, who belongs to which family, and when photos were taken and how big they are. Anyone with the database can see that a family has 40 photos from last June, but not what is in them.
 
 ## Password loss
 
@@ -71,6 +72,8 @@ Back up your database if you self-host. It holds the locked keys, and the photos
 - **Removing a member does not change the key.** They lose access in the app, but anything they already downloaded stays readable to them.
 - **Your device holds decrypted copies.** Viewed photos are cached on your device. Log out on shared computers.
 - **When you self-host, keep the server secure.** The app is served from your server, so someone who breaks into it could change the app.
+- **A view-only link is as private as wherever you paste it.** Anyone with the link can see the photos in it until it expires or you revoke it. The key is in the part of the link after `#`, which browsers never send to the server.
+- **An album archive is as strong as its passphrase.** Anyone with the file can try to guess it, and a forgotten passphrase cannot be recovered.
 - **Not independently audited** yet.
 
 ## Full details

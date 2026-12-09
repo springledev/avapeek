@@ -18,6 +18,7 @@ import { MIN_PASSWORD_LENGTH, newPasswordError } from '@/lib/password-rules'
 import type {
   User,
   EncryptionKey,
+  AcceptedChild,
   LoginRequest,
   PasswordProof,
   PreloginResponse,
@@ -33,9 +34,11 @@ import {
   exportKEK,
   importKEK,
   wrapPrivateKey,
+  unwrapPrivateKey,
   rewrapDEK,
   rewrapPrivateKey,
 } from '@/crypto/keychain'
+import { deriveRecoveryKeys, generateRecoveryKey } from '@/crypto/recovery'
 
 export type { MfaRequiredResponse } from '@/types/auth'
 
@@ -138,7 +141,7 @@ export const useAuthStore = defineStore('auth', () => {
     displayName: string,
     inviteToken?: string,
     staySignedIn: boolean = true,
-  ): Promise<{ child_id: number; child_name: string; child_slug: string } | null> {
+  ): Promise<AcceptedChild | null> {
     isLoading.value = true
     error.value = null
 
@@ -552,6 +555,59 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * Creates a recovery key, replacing any older one, and returns it for the user to save.
+   * The key is not stored anywhere in the app; only the server's copy of the private key
+   * wrapped with it, and a verifier, leave this function.
+   *
+   * @throws WrongPasswordError when the password can't open the user's private key
+   */
+  async function createRecoveryKey(password: string): Promise<string> {
+    const current = user.value
+    if (!current) {
+      throw new Error('You need to be signed in to create a recovery key.')
+    }
+    if (!current.encrypted_private_key) {
+      throw new Error('Sign out and back in once, then try again.')
+    }
+
+    const { kek: derivedKEK, authHash } = await deriveKekAndAuthHash(
+      password,
+      current.master_key_salt,
+    )
+
+    let privateKey: CryptoKey
+    try {
+      privateKey = await unwrapPrivateKey(current.encrypted_private_key, derivedKEK)
+    } catch {
+      throw new WrongPasswordError()
+    }
+
+    const recoveryKey = generateRecoveryKey()
+    const { wrappingKey, verifier } = await deriveRecoveryKeys(recoveryKey)
+
+    const response = await api.put<{ user: User }>('/user/recovery-key', {
+      current_auth_hash: authHash,
+      recovery_verifier: verifier,
+      recovery_wrapped_private_key: await wrapPrivateKey(privateKey, wrappingKey),
+    })
+    setUser(response.data.user)
+
+    // Makes sure every album key has a copy the recovery key can open. Never throws.
+    const { syncEncryptionKeys } = await import('@/services/key-sync')
+    await syncEncryptionKeys()
+
+    return recoveryKey
+  }
+
+  /** Removes the recovery key. Album keys' recovery copies stay; they are harmless alone. */
+  async function removeRecoveryKey(password: string): Promise<void> {
+    const response = await withPasswordProof(password, (proof) =>
+      api.delete<{ user: User }>('/user/recovery-key', { data: proof }),
+    )
+    setUser(response.data.user)
+  }
+
+  /**
    * Clears any error messages.
    */
   function clearError(): void {
@@ -580,6 +636,8 @@ export const useAuthStore = defineStore('auth', () => {
     restoreKEK,
     updateProfile,
     changePassword,
+    createRecoveryKey,
+    removeRecoveryKey,
     setEncryptionKeys,
     clearError,
     postLoginWarmup,

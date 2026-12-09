@@ -47,6 +47,9 @@ function makePhoto(id: number, overrides: Partial<ExportPhoto> = {}): ExportPhot
     width: 10,
     height: 10,
     iv_original: 'iv',
+    iv_thumbnail: 'ivt',
+    lqip_encrypted: null,
+    iv_lqip: null,
     name_encrypted: null,
     iv_name: null,
     exif_encrypted: null,
@@ -58,6 +61,7 @@ function makePhoto(id: number, overrides: Partial<ExportPhoto> = {}): ExportPhot
     encrypted_pek: 'p',
     iv_pek: 'i',
     presigned_url: `https://s3.test/${id}`,
+    thumbnail_url: `https://s3.test/${id}/thumb`,
     ...overrides,
   }
 }

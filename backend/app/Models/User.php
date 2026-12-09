@@ -14,8 +14,8 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['email', 'password_hash', 'display_name', 'master_key_salt', 'public_key', 'encrypted_private_key', 'last_seen_at', 'totp_secret_encrypted', 'totp_confirmed_at', 'totp_last_timestep', 'mfa_recovery_codes_hash'])]
-#[Hidden(['password_hash', 'remember_token', 'encrypted_private_key', 'totp_secret_encrypted', 'mfa_recovery_codes_hash'])]
+#[Fillable(['email', 'password_hash', 'display_name', 'master_key_salt', 'public_key', 'encrypted_private_key', 'last_seen_at', 'totp_secret_encrypted', 'totp_confirmed_at', 'totp_last_timestep', 'mfa_recovery_codes_hash', 'recovery_verifier_hash', 'recovery_wrapped_private_key', 'recovery_key_created_at', 'keys_reset_at'])]
+#[Hidden(['password_hash', 'remember_token', 'encrypted_private_key', 'totp_secret_encrypted', 'mfa_recovery_codes_hash', 'recovery_verifier_hash', 'recovery_wrapped_private_key'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -31,6 +31,8 @@ class User extends Authenticatable
             'totp_confirmed_at' => 'datetime',
             'totp_last_timestep' => 'integer',
             'mfa_recovery_codes_hash' => 'string',
+            'recovery_key_created_at' => 'datetime',
+            'keys_reset_at' => 'datetime',
         ];
     }
 

@@ -8,6 +8,7 @@ import UiButton from '@/components/ui/UiButton.vue'
 import { MSG } from '@/lib/messages'
 import { api } from '@/services/api'
 import { preloadOriginal } from '@/services/storage'
+import { useChildStore } from '@/stores/child'
 import { useRecentsStore } from '@/stores/recents'
 import { useTagsStore } from '@/stores/tags'
 import { apiErrorMessage } from '@/lib/util'
@@ -18,6 +19,7 @@ import UiLoadError from '@/components/ui/UiLoadError.vue'
 import { toast } from 'vue-sonner'
 import type { Photo } from '@/types/photo'
 
+const childStore = useChildStore()
 const recentsStore = useRecentsStore()
 const route = useRoute()
 const selection = useSelection({ routeKey: () => route.path })
@@ -51,7 +53,7 @@ const grouped = computed(() => {
   for (const photo of recentsStore.photos) {
     const uploader = photo.uploader_name || 'Someone'
     const child = photo.children?.[0]
-    const childName = child?.name || 'Unknown'
+    const childName = (child && childStore.childName(child.id)) || 'Unknown'
     const date = new Date(photo.created_at).toLocaleDateString()
     const key = `${uploader}-${date}-${childName}`
 
@@ -70,7 +72,7 @@ const grouped = computed(() => {
       key,
       uploaderName: first.uploader_name || 'Someone',
       childId: child?.id ?? 0,
-      childName: child?.name || 'Unknown',
+      childName: (child && childStore.childName(child.id)) || 'Unknown',
       childColor: child?.avatar_color || null,
       relativeTime,
       photos,

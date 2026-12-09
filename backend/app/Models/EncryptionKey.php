@@ -21,6 +21,7 @@ class EncryptionKey extends Model
         'encrypted_dek',
         'wrap_type',
         'key_version',
+        'recovery_dek',
     ];
 
     /**

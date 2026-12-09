@@ -23,6 +23,9 @@ class Comment extends Model
         'user_id',
         'body_encrypted',
         'iv_body',
+        'import_ref',
+        'original_author_enc',
+        'iv_original_author',
     ];
 
     public function photo(): BelongsTo

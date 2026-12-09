@@ -5,6 +5,8 @@ import { encryptString, decryptBlob } from '@/crypto/encrypt'
 import { getPEKForPhoto } from '@/services/storage'
 import { base64ToArrayBuffer } from '@/lib/util'
 import { useAuthStore } from '@/stores/auth'
+import { useChildStore } from '@/stores/child'
+import { tryDecryptText } from '@/utils/childDetails'
 import { MSG } from '@/lib/messages'
 import type { CommentListResponse, DecryptedComment, PhotoChild, PhotoComment } from '@/types/photo'
 
@@ -52,12 +54,32 @@ async function mapWithConcurrency<T, R>(
  * decryptBlob() takes an ArrayBuffer + hex IV, so the base64 body is
  * converted first and the result decoded back to text.
  */
+/** Label for a comment that came with an archive import, e.g. "Grandma (imported)". */
+export const IMPORTED_AUTHOR_FALLBACK = 'Someone'
+
+/**
+ * The original author of an imported comment. The name is sealed with the album's DEK; the
+ * comment does not say which album, so each key this user holds is tried.
+ */
+async function importedAuthorName(comment: PhotoComment): Promise<string> {
+  const childStore = useChildStore()
+  for (const child of childStore.children) {
+    const dek = await childStore.tryGetChildDEK(child.id)
+    const name = await tryDecryptText(comment.original_author_enc, comment.iv_original_author, dek)
+    if (name !== null) return `${name} (imported)`
+  }
+  return `${IMPORTED_AUTHOR_FALLBACK} (imported)`
+}
+
 async function decryptComment(comment: PhotoComment, pek: CryptoKey): Promise<DecryptedComment> {
   const decrypted = await decryptBlob(base64ToArrayBuffer(comment.body_encrypted), pek, comment.iv_body)
   return {
     id: comment.id,
     user_id: comment.user_id,
-    author_name: comment.author_name,
+    author_name:
+      comment.original_author_enc && comment.iv_original_author
+        ? await importedAuthorName(comment)
+        : comment.author_name,
     created_at: comment.created_at,
     text: new TextDecoder().decode(decrypted),
   }

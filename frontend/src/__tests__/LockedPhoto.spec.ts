@@ -39,6 +39,10 @@ function makeChild(id: number, role: string): Child {
   return {
     id,
     slug: `k${id}`,
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: `Kid${id}`,
     birth_date: null,
     avatar_color: null,
@@ -95,7 +99,14 @@ describe('locked photo placeholders', () => {
     expect(wrapper.find('[data-test="tile-locked"]').exists()).toBe(true)
 
     useAuthStore().setEncryptionKeys([
-      { child_id: 2, child_name: 'K', encrypted_dek: 'd', wrap_type: 'kek', key_version: 1 },
+      {
+        child_id: 2,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'd',
+        wrap_type: 'kek',
+        key_version: 1,
+      },
     ])
     await flushPromises()
     expect(wrapper.find('[data-test="tile-locked"]').exists()).toBe(false)

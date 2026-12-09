@@ -20,6 +20,10 @@ export interface ExportPhoto {
   width: number | null
   height: number | null
   iv_original: string
+  iv_thumbnail: string
+  /** Tiny blurred preview, PEK ciphertext (base64) kept in the database rather than storage. */
+  lqip_encrypted: string | null
+  iv_lqip: string | null
   name_encrypted: string | null
   iv_name: string | null
   exif_encrypted: string | null
@@ -33,6 +37,7 @@ export interface ExportPhoto {
   encrypted_pek: string
   iv_pek: string
   presigned_url: string
+  thumbnail_url: string
 }
 
 export interface ExportComment {
@@ -42,6 +47,9 @@ export interface ExportComment {
   author_name: string | null
   body_encrypted: string
   iv_body: string
+  /** Set on comments that came from an archive import: the author's name under the child DEK. */
+  original_author_enc?: string | null
+  iv_original_author?: string | null
   created_at: string
 }
 
@@ -84,22 +92,26 @@ function retryAfterMs(error: unknown): number {
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1000 : 2000
 }
 
-/** GET with a bounded retry on 429 (the export limiter is 30 requests per minute). */
-async function getWithRateLimitRetry<T>(
-  url: string,
-  params: Record<string, number>,
-  signal?: AbortSignal,
-): Promise<T> {
+/** Runs an API call with a bounded retry on 429, waiting as long as Retry-After asks. */
+export async function withRateLimitRetry<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await api.get<T>(url, { params, signal })
-      return response.data
+      return await run()
     } catch (error: unknown) {
       const status = (error as { response?: { status?: number } }).response?.status
       if (status !== 429 || attempt >= RATE_LIMIT_RETRIES) throw error
       await sleep(retryAfterMs(error), signal)
     }
   }
+}
+
+/** GET with a bounded retry on 429 (the export limiter is 30 requests per minute). */
+async function getWithRateLimitRetry<T>(
+  url: string,
+  params: Record<string, number>,
+  signal?: AbortSignal,
+): Promise<T> {
+  return withRateLimitRetry(async () => (await api.get<T>(url, { params, signal })).data, signal)
 }
 
 export function listExportPage(
@@ -127,11 +139,87 @@ export function listExportComments(
   )
 }
 
+/** Every comment of a child's photos, grouped by photo id (keyset pages of ciphertext). */
+export async function listAllExportComments(
+  childId: number,
+  signal?: AbortSignal,
+): Promise<Map<number, ExportComment[]>> {
+  const byPhoto = new Map<number, ExportComment[]>()
+  let cursor = 0
+  for (;;) {
+    const page = await listExportComments(childId, cursor, signal)
+    for (const comment of page.data) {
+      const list = byPhoto.get(comment.photo_id)
+      if (list) list.push(comment)
+      else byPhoto.set(comment.photo_id, [comment])
+    }
+    if (page.meta.next_after_id === null) return byPhoto
+    cursor = page.meta.next_after_id
+  }
+}
+
 async function fetchFreshOriginalUrl(photoId: number, signal?: AbortSignal): Promise<string> {
   const response = await api.get<{ data: { presigned_url: string } }>(`/photos/${photoId}`, {
     signal,
   })
   return response.data.data.presigned_url
+}
+
+async function fetchFreshThumbnailUrl(photoId: number, signal?: AbortSignal): Promise<string> {
+  const response = await api.get<{ data: { presigned_url: string } }>(
+    `/photos/${photoId}/thumbnail`,
+    { signal },
+  )
+  return response.data.data.presigned_url
+}
+
+/**
+ * Downloads stored ciphertext as-is. Uses `url` when given and, if storage rejects it as
+ * expired, asks `refresh` for a fresh one once and retries.
+ */
+async function downloadStoredBytes(
+  url: string | null,
+  refresh: () => Promise<string>,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  let refreshed = false
+  if (!url) {
+    url = await refresh()
+    refreshed = true
+  }
+
+  for (;;) {
+    const response = await fetch(url, { signal })
+    if (response.ok) return await response.arrayBuffer()
+    if (!refreshed && EXPIRED_URL_STATUSES.has(response.status)) {
+      url = await refresh()
+      refreshed = true
+      continue
+    }
+    throw new ExportDownloadError(response.status)
+  }
+}
+
+/**
+ * The stored original and thumbnail ciphertext of a photo, byte for byte. Nothing is
+ * decrypted: this feeds the encrypted album archive.
+ */
+export async function downloadPhotoCiphertext(
+  photo: { id: number; presigned_url?: string | null; thumbnail_url?: string | null },
+  options: { signal?: AbortSignal } = {},
+): Promise<{ original: ArrayBuffer; thumbnail: ArrayBuffer }> {
+  const { signal } = options
+  const original = await downloadStoredBytes(
+    photo.presigned_url ?? null,
+    () => fetchFreshOriginalUrl(photo.id, signal),
+    signal,
+  )
+  const thumbnail = await downloadStoredBytes(
+    photo.thumbnail_url ?? null,
+    () => fetchFreshThumbnailUrl(photo.id, signal),
+    signal,
+  )
+  return { original, thumbnail }
 }
 
 export interface OriginalSource {
@@ -152,26 +240,12 @@ export async function downloadOriginalBytes(
   options: { signal?: AbortSignal } = {},
 ): Promise<ArrayBuffer> {
   const { signal } = options
-  let url = photo.presigned_url ?? null
-  let refreshed = false
-  if (!url) {
-    url = await fetchFreshOriginalUrl(photo.id, signal)
-    refreshed = true
-  }
-
-  for (;;) {
-    const response = await fetch(url, { signal })
-    if (response.ok) {
-      const encrypted = await response.arrayBuffer()
-      return await decryptBlob(encrypted, pek, photo.iv_original)
-    }
-    if (!refreshed && EXPIRED_URL_STATUSES.has(response.status)) {
-      url = await fetchFreshOriginalUrl(photo.id, signal)
-      refreshed = true
-      continue
-    }
-    throw new ExportDownloadError(response.status)
-  }
+  const encrypted = await downloadStoredBytes(
+    photo.presigned_url ?? null,
+    () => fetchFreshOriginalUrl(photo.id, signal),
+    signal,
+  )
+  return await decryptBlob(encrypted, pek, photo.iv_original)
 }
 
 /**

@@ -8,6 +8,8 @@ import { syncEncryptionKeys } from '@/services/key-sync'
 import { api } from '@/services/api'
 import { setPendingInviteToken, removePendingInviteToken } from '@/lib/auth-storage'
 import type { InvitePreview } from '@/types/child'
+import { forgetKeyFragment, rememberKeyFragment } from '@/utils/fragmentKey'
+import { decryptInviteChildName } from '@/utils/childDetails'
 import { apiErrorMessage } from '@/lib/util'
 import UiButton from '@/components/ui/UiButton.vue'
 import AuthCard from '@/components/AuthCard.vue'
@@ -22,6 +24,9 @@ const invite = ref<InvitePreview | null>(null)
 const isLoading = ref(true)
 const isAccepting = ref(false)
 const error = ref<string | null>(null)
+/** From the link's #k= fragment; null when the key is missing or wrong. */
+const childName = ref<string | null>(null)
+const albumLabel = computed(() => (childName.value ? `${childName.value}'s album` : 'an album'))
 
 const roleWithArticle = computed(() => {
   const role = invite.value?.role ?? ''
@@ -35,6 +40,12 @@ async function loadPreview() {
   try {
     const response = await api.get<{ data: InvitePreview }>(`/invites/${token}`)
     invite.value = response.data.data
+    childName.value = await decryptInviteChildName(
+      token,
+      route.hash,
+      invite.value.child_name_enc,
+      invite.value.iv_child_name,
+    )
     setPendingInviteToken(token)
   } catch (err) {
     const data = (
@@ -63,11 +74,10 @@ async function acceptInvite() {
   error.value = null
 
   try {
-    await api.post<{ data: { child_id: number; child_slug: string; child_name: string } }>(
-      `/invites/${token}/accept`,
-    )
+    await api.post<{ data: { child_id: number; child_slug: string } }>(`/invites/${token}/accept`)
 
     removePendingInviteToken()
+    forgetKeyFragment(token)
     // Show the new album and pick up its key right away if an admin has already shared it.
     void childStore
       .fetchChildren({ force: true })
@@ -94,6 +104,7 @@ function leave() {
 }
 
 onMounted(async () => {
+  rememberKeyFragment(token, route.hash)
   await loadPreview()
   if (invite.value && authStore.isAuthenticated && route.query.accept === '1') {
     await acceptInvite()
@@ -124,15 +135,15 @@ onMounted(async () => {
         <h1 class="invite__title">You're invited</h1>
         <p class="invite__subtitle">
           {{ invite.inviter_name }} invited you to see photos of
-          <strong>{{ invite.child_name }}</strong>
-          <span v-if="invite.relationship"> as their {{ invite.relationship.toLowerCase() }}</span>.
+          <strong>{{ childName ?? 'an album' }}</strong>
+          <span v-if="invite.relationship"> as their {{ invite.relationship.toLowerCase() }}</span
+          >.
         </p>
       </div>
 
       <div v-if="invite.role" class="invite__card">
-        You'll join {{ invite.child_name }}'s album as {{ roleWithArticle }}<template
-          v-if="invite.role === 'member' && invite.can_upload === false"
-        >
+        You'll join {{ albumLabel }} as {{ roleWithArticle
+        }}<template v-if="invite.role === 'member' && invite.can_upload === false">
           who can view and comment</template
         >.
       </div>
@@ -153,7 +164,8 @@ onMounted(async () => {
 
       <template v-else>
         <p class="invite__hint">
-          Signed in as <strong>{{ authStore.currentUser?.display_name }}</strong>.
+          Signed in as <strong>{{ authStore.currentUser?.display_name }}</strong
+          >.
         </p>
         <UiButton
           variant="accent"
@@ -166,8 +178,8 @@ onMounted(async () => {
         </UiButton>
         <p class="invite__fineprint">
           Photos stay encrypted. They appear once an album admin approves you in Avapeek, which
-          shares the key with you — until then the album will look empty. We'll notify you as soon as you have
-          access.
+          shares the key with you — until then the album will look empty. We'll notify you as soon
+          as you have access.
         </p>
       </template>
     </div>

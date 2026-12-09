@@ -9,6 +9,10 @@ export interface User {
   public_key: string
   /** RSA private key wrapped with the KEK; null for accounts created before it was stored. */
   encrypted_private_key?: string | null
+  /** Whether a recovery key is set up (see `createRecoveryKey`). */
+  has_recovery_key?: boolean
+  /** When the current recovery key was created (ISO), or null. */
+  recovery_key_created_at?: string | null
 }
 
 /**
@@ -17,15 +21,30 @@ export interface User {
  */
 export type KeyWrapType = 'kek' | 'public_key'
 
+/** The album an invite registered the user into; the name is ciphertext (invite key). */
+export interface AcceptedChild {
+  child_id: number
+  child_slug: string
+  child_name_enc: string | null
+  iv_child_name: string | null
+}
+
 /**
  * Wrapped encryption key for a child.
  */
 export interface EncryptionKey {
   child_id: number
-  child_name: string | null
+  /** The child's name, encrypted with the child DEK. */
+  name_enc: string | null
+  iv_name: string | null
   encrypted_dek: string
   wrap_type?: KeyWrapType
   key_version: number
+  /**
+   * Whether the server holds a copy of this DEK wrapped with the user's own public key,
+   * which a recovery key can open. Undefined in caches from before recovery keys existed.
+   */
+  has_recovery_copy?: boolean
 }
 
 /**
@@ -71,7 +90,7 @@ export interface AuthResponse {
   user: User
   token: string
   encryption_keys?: EncryptionKey[]
-  accepted_child?: { child_id: number; child_name: string; child_slug: string } | null
+  accepted_child?: AcceptedChild | null
 }
 
 /**

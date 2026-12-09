@@ -35,7 +35,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 import { api } from '@/services/api'
 import { toast } from 'vue-sonner'
 import { startRegistration } from '@simplewebauthn/browser'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, WrongPasswordError } from '@/stores/auth'
 import SecuritySettingsView from '@/views/SecuritySettingsView.vue'
 
 function ok<T>(data: T): AxiosResponse<T> {
@@ -254,5 +254,100 @@ describe('SecuritySettingsView', () => {
     await flushPromises()
 
     expect(wrapper.find('.security__passkey-error').text()).toContain('cancelled')
+  })
+
+  describe('recovery key', () => {
+    const KEY = 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789'
+
+    it('says what is at stake when no key is set up', async () => {
+      vi.mocked(api.get).mockResolvedValue(methodsResponse([]))
+      const wrapper = await mountView()
+
+      expect(wrapper.find('[data-testid="recovery-key-status"]').text()).toBe(
+        "Not set up: if you forget your password, you'll lose access to your photos.",
+      )
+      expect(wrapper.findAll('button').some((b) => b.text().trim() === 'Remove')).toBe(false)
+    })
+
+    it('shows a new key once, gates Done on the checkbox and clears it on close', async () => {
+      vi.mocked(api.get).mockResolvedValue(methodsResponse([]))
+      const wrapper = await mountView()
+      const store = useAuthStore()
+      const createRecoveryKey = vi.fn<(password: string) => Promise<string>>(async () => {
+        store.user = { ...store.user!, has_recovery_key: true, recovery_key_created_at: '2026-12-09T10:00:00Z' }
+        return KEY
+      })
+      store.createRecoveryKey = createRecoveryKey
+
+      await buttonWithText(wrapper, 'Create recovery key').trigger('click')
+      await confirmPassword(wrapper, 'secret')
+
+      expect(createRecoveryKey).toHaveBeenCalledWith('secret')
+      const sheet = wrapper.find('[data-testid="recovery-key-sheet"]')
+      expect(sheet.find('[data-testid="recovery-key-value"]').text().replace(/\s/g, '')).toBe(
+        KEY.replace(/-(?=TVWX)/, ''),
+      )
+      expect(sheet.text()).not.toContain('Your old recovery key no longer works.')
+      expect(sheet.text()).toContain('Download as text file')
+
+      const done = wrapper.find('[data-testid="recovery-key-done"]')
+      expect(done.attributes('disabled')).toBeDefined()
+      await done.trigger('click')
+      expect(wrapper.find('[data-testid="recovery-key-sheet"]').exists()).toBe(true)
+
+      await wrapper.find('[data-testid="recovery-key-saved"]').setValue(true)
+      await wrapper.find('[data-testid="recovery-key-done"]').trigger('click')
+
+      expect(wrapper.find('[data-testid="recovery-key-sheet"]').exists()).toBe(false)
+      expect(wrapper.html()).not.toContain('ABCD')
+      expect(wrapper.find('[data-testid="recovery-key-status"]').text()).toContain('Saved on')
+    })
+
+    it('warns that replacing invalidates the old key', async () => {
+      vi.mocked(api.get).mockResolvedValue(methodsResponse([]))
+      const wrapper = await mountView()
+      const store = useAuthStore()
+      store.user = { ...store.user!, has_recovery_key: true, recovery_key_created_at: null }
+      store.createRecoveryKey = vi.fn<(password: string) => Promise<string>>(async () => KEY)
+      await flushPromises()
+
+      await buttonWithText(wrapper, 'Replace recovery key').trigger('click')
+      expect(wrapper.text()).toContain('Your current recovery key will stop working.')
+      await confirmPassword(wrapper, 'secret')
+
+      expect(wrapper.find('[data-testid="recovery-key-sheet"]').text()).toContain(
+        'Your old recovery key no longer works.',
+      )
+    })
+
+    it('shows a wrong password inline', async () => {
+      vi.mocked(api.get).mockResolvedValue(methodsResponse([]))
+      const wrapper = await mountView()
+      useAuthStore().createRecoveryKey = vi.fn<(password: string) => Promise<string>>(async () => {
+        throw new WrongPasswordError()
+      })
+
+      await buttonWithText(wrapper, 'Create recovery key').trigger('click')
+      await confirmPassword(wrapper, 'wrong')
+
+      expect(wrapper.find('.password-form__error').text()).toBe('The current password is incorrect.')
+      expect(wrapper.find('[data-testid="recovery-key-sheet"]').exists()).toBe(false)
+    })
+
+    it('removes the key after the password', async () => {
+      vi.mocked(api.get).mockResolvedValue(methodsResponse([]))
+      const wrapper = await mountView()
+      const store = useAuthStore()
+      store.user = { ...store.user!, has_recovery_key: true, recovery_key_created_at: null }
+      const removeRecoveryKey = vi.fn<(password: string) => Promise<void>>(async () => undefined)
+      store.removeRecoveryKey = removeRecoveryKey
+      await flushPromises()
+
+      await buttonWithText(wrapper, 'Remove').trigger('click')
+      await confirmPassword(wrapper, 'secret')
+
+      expect(removeRecoveryKey).toHaveBeenCalledWith('secret')
+      expect(toast.success).toHaveBeenCalledWith('Recovery key removed.')
+    })
   })
 })

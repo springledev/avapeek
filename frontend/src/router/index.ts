@@ -23,6 +23,12 @@ const router = createRouter({
       meta: { requiresGuest: true },
     },
     {
+      // Works signed in or out: the page notes it and a finished reset signs out.
+      path: '/reset-password',
+      name: 'reset-password',
+      component: () => import('@/views/ResetPasswordView.vue'),
+    },
+    {
       path: '/feed',
       name: 'feed',
       component: () => import('@/views/FeedView.vue'),
@@ -91,6 +97,12 @@ const router = createRouter({
       name: 'child-create',
       redirect: '/settings/children',
       meta: { requiresAuth: true },
+    },
+    {
+      // Public view-only share link: no auth, no app shell, never redirected to login.
+      path: '/s/:token',
+      name: 'public-share',
+      component: () => import('@/views/PublicShareView.vue'),
     },
     {
       path: '/invite/:token',

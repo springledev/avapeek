@@ -61,7 +61,7 @@ The honest trade-offs: you run the server and the backups, a forgotten password 
 
 ## Security model in brief
 
-Your password derives a key in your browser (PBKDF2, 600,000 iterations). That key wraps your private key and the per-child data keys; those wrap per-photo keys. The database and bucket store only wrapped keys and ciphertext, so a leaked database or bucket does not expose your photos. It does not protect against a malicious server operator, because the app that does the encryption is delivered by the server (when you self-host, that operator is you). Your password itself is never sent, only a one-way auth hash. Some metadata (child names, photo dates and sizes, who belongs to which child) is **not** encrypted today, and there is **no password recovery**: a forgotten password means the data is unreadable. Read [docs/security.md](docs/security.md) before trusting it with anything important.
+Your password derives a key in your browser (PBKDF2, 600,000 iterations). That key wraps your private key and the per-child data keys; those wrap per-photo keys. The database and bucket store only wrapped keys and ciphertext, so a leaked database or bucket does not expose your photos. It does not protect against a malicious server operator, because the app that does the encryption is delivered by the server (when you self-host, that operator is you). Your password itself is never sent, only a one-way auth hash. Some metadata (photo dates and sizes, who belongs to which child) is **not** encrypted today, and there is **no password recovery**: a forgotten password means the data is unreadable. Read [docs/security.md](docs/security.md) before trusting it with anything important.
 
 ## Quickstart
 

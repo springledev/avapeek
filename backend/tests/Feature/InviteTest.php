@@ -43,6 +43,31 @@ describe('POST /api/children/{child}/invite', function () {
         expect($token)->toHaveLength(64);
     });
 
+    it('stores the invite name ciphertext and never returns a plaintext child name', function () {
+        $owner = User::factory()->create();
+        $child = Child::factory()->create(['created_by' => $owner->id]);
+        ChildUser::create(['child_id' => $child->id, 'user_id' => $owner->id, 'role' => 'owner']);
+        $iv = bin2hex(random_bytes(16));
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/children/{$child->id}/invite", [
+                'role' => 'member',
+                'child_name_enc' => 'Y2lwaGVydGV4dA==',
+                'iv_child_name' => $iv,
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('invites', ['id' => $response->json('data.id'), 'child_name_enc' => 'Y2lwaGVydGV4dA==', 'iv_child_name' => $iv]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/children/{$child->id}/invite", ['role' => 'member', 'child_name_enc' => 'not base64!', 'iv_child_name' => $iv])
+            ->assertStatus(422)->assertJsonValidationErrors('child_name_enc');
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/children/{$child->id}/invite", ['role' => 'member', 'child_name_enc' => 'Y2lwaGVydGV4dA=='])
+            ->assertStatus(422)->assertJsonValidationErrors('iv_child_name');
+    });
+
     it('sets expires_at to 7 days in the future', function () {
         $owner = User::factory()->create();
         $child = Child::factory()->create(['created_by' => $owner->id]);
@@ -169,9 +194,11 @@ describe('POST /api/children/{child}/invite', function () {
 describe('GET /api/invites/{token}', function () {
     it('returns invite preview details without auth', function () {
         $inviter = User::factory()->create(['display_name' => 'Jane Doe']);
-        $child = Child::factory()->create(['name' => 'Emma']);
+        $child = Child::factory()->create();
         $token = str_repeat('a', 64);
         $invite = Invite::factory()->create([
+            'child_name_enc' => 'Y2lwaGVydGV4dA==',
+            'iv_child_name' => str_repeat('ab', 16),
             'child_id' => $child->id,
             'invited_by' => $inviter->id,
             'role' => 'admin',
@@ -183,7 +210,9 @@ describe('GET /api/invites/{token}', function () {
 
         $response->assertStatus(200)
             ->assertJsonPath('data.token', $token)
-            ->assertJsonPath('data.child_name', 'Emma')
+            ->assertJsonPath('data.child_name_enc', 'Y2lwaGVydGV4dA==')
+            ->assertJsonPath('data.iv_child_name', str_repeat('ab', 16))
+            ->assertJsonMissingPath('data.child_name')
             ->assertJsonPath('data.inviter_name', 'Jane Doe')
             ->assertJsonPath('data.role', 'admin')
             ->assertJsonPath('data.relationship', 'grandparent');
@@ -223,6 +252,8 @@ describe('POST /api/invites/{token}/accept', function () {
             'invited_by' => $inviter->id,
             'role' => 'member',
             'relationship' => 'grandparent',
+            'child_name_enc' => 'Y2lwaGVydGV4dA==',
+            'iv_child_name' => str_repeat('ab', 16),
             'token' => 'accept-me-token',
         ]);
 
@@ -231,7 +262,8 @@ describe('POST /api/invites/{token}/accept', function () {
 
         $response->assertStatus(200)
             ->assertJsonPath('data.child_id', $child->id)
-            ->assertJsonPath('data.child_name', $child->name);
+            ->assertJsonPath('data.child_name_enc', 'Y2lwaGVydGV4dA==')
+            ->assertJsonMissingPath('data.child_name');
 
         $this->assertDatabaseHas('child_users', [
             'child_id' => $child->id,
@@ -570,7 +602,9 @@ describe('GET /api/invites/pending', function () {
         $this->actingAs($owner, 'sanctum')->getJson('/api/invites/pending')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.token', $ownerInvite->token);
+            ->assertJsonPath('data.0.token', $ownerInvite->token)
+            ->assertJsonPath('data.0.child_id', $child->id)
+            ->assertJsonMissingPath('data.0.child_name');
 
         $this->actingAs($admin, 'sanctum')->getJson('/api/invites/pending')
             ->assertOk()

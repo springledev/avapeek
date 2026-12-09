@@ -101,7 +101,8 @@ class AuthController extends Controller
 
             return [$user, [
                 'child_id' => $invite->child_id,
-                'child_name' => $invite->child->name,
+                'child_name_enc' => $invite->child_name_enc,
+                'iv_child_name' => $invite->iv_child_name,
                 'child_slug' => $invite->child->slug,
             ]];
         });
@@ -330,7 +331,8 @@ class AuthController extends Controller
      * Only allowed once: replacing an existing key pair would let a stolen
      * session redirect future key shares to an attacker's key. Shares already
      * wrapped for the old public key can't be opened and are dropped so an
-     * admin re-shares them.
+     * admin re-shares them. Any recovery key and recovery copies belong to the
+     * old key pair, so they are cleared too.
      *
      * @throws ValidationException
      */
@@ -355,12 +357,80 @@ class AuthController extends Controller
         DB::transaction(function () use ($user, $validated): void {
             $user->public_key = $validated['public_key'];
             $user->encrypted_private_key = $validated['encrypted_private_key'];
+            $user->recovery_verifier_hash = null;
+            $user->recovery_wrapped_private_key = null;
+            $user->recovery_key_created_at = null;
             $user->save();
 
             $user->encryptionKeys()
                 ->where('wrap_type', EncryptionKey::WRAP_PUBLIC_KEY)
                 ->delete();
+
+            $user->encryptionKeys()->update(['recovery_dek' => null]);
         });
+
+        return response()->json([
+            'user' => $this->authSession->userPayload($user),
+        ]);
+    }
+
+    /**
+     * Save a recovery key for the account, replacing any older one.
+     *
+     * The client derives a verifier and a wrapping key from the recovery key. Only a
+     * bcrypt hash of the verifier is stored, with the private key wrapped by the
+     * wrapping key. Neither is ever returned by an authenticated endpoint.
+     *
+     * @throws ValidationException
+     */
+    public function setRecoveryKey(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            ...PasswordProofService::rules(),
+            'recovery_verifier' => ['required', 'string', 'regex:'.AccountRecoveryController::VERIFIER_REGEX],
+            'recovery_wrapped_private_key' => ['required', 'string', 'max:4000'],
+        ]);
+
+        $this->passwordProofs->assertValid($user, $validated);
+
+        if ($user->encrypted_private_key === null) {
+            throw ValidationException::withMessages([
+                'recovery_wrapped_private_key' => ['Set up your encryption keys before creating a recovery key.'],
+            ]);
+        }
+
+        $user->recovery_verifier_hash = Hash::make($validated['recovery_verifier']);
+        $user->recovery_wrapped_private_key = $validated['recovery_wrapped_private_key'];
+        $user->recovery_key_created_at = now();
+        $user->save();
+
+        return response()->json([
+            'user' => $this->authSession->userPayload($user),
+        ]);
+    }
+
+    /**
+     * Remove the account's recovery key.
+     *
+     * Recovery copies of album keys stay: they are wrapped with the user's own
+     * public key, so they reveal nothing new and are reused by the next recovery key.
+     *
+     * @throws ValidationException
+     */
+    public function removeRecoveryKey(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate(PasswordProofService::rules());
+
+        $this->passwordProofs->assertValid($user, $validated);
+
+        $user->recovery_verifier_hash = null;
+        $user->recovery_wrapped_private_key = null;
+        $user->recovery_key_created_at = null;
+        $user->save();
 
         return response()->json([
             'user' => $this->authSession->userPayload($user),

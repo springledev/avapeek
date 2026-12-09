@@ -41,7 +41,7 @@ class ApiService {
           clearSession()
           clearDecryptedCache()
           clearShareInbox()
-          const publicPaths = ['/login', '/register', '/invite/']
+          const publicPaths = ['/login', '/register', '/reset-password', '/invite/', '/s/']
           const isPublicPage = publicPaths.some(p => window.location.pathname.startsWith(p))
           if (!isPublicPage) {
             const redirect = encodeURIComponent(window.location.pathname + window.location.search)
