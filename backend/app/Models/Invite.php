@@ -24,6 +24,8 @@ class Invite extends Model
         'role',
         'relationship',
         'can_upload',
+        'child_name_enc',
+        'iv_child_name',
         'invited_by',
         'expires_at',
         'accepted_at',

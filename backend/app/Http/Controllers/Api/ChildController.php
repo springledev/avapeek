@@ -22,6 +22,10 @@ class ChildController extends Controller
         protected StorageService $storageService,
     ) {}
 
+    private const BASE64_PATTERN = '/^[A-Za-z0-9+\/]+={0,2}$/';
+
+    private const IV_PATTERN = '/^[0-9a-f]{32}$/';
+
     private const AVATAR_PALETTE = [
         '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
         '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
@@ -38,10 +42,11 @@ class ChildController extends Controller
                 return [
                     'id' => $child->id,
                     'slug' => $child->slug,
-                    'name' => $child->name,
-                    'birth_date' => $child->birth_date?->toDateString(),
+                    'name_enc' => $child->name_enc,
+                    'iv_name' => $child->iv_name,
+                    'birth_date_enc' => $child->birth_date_enc,
+                    'iv_birth_date' => $child->iv_birth_date,
                     'avatar_color' => $child->avatar_color,
-                    'age' => $child->ageAt(),
                     'member_count' => $child->member_count,
                     'photo_count' => $child->photo_count,
                     'role' => $child->pivot?->role,
@@ -59,17 +64,14 @@ class ChildController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:100', 'regex:/^[\pL\pN\s\-.,\'&()]+$/u'],
-            'birth_date' => ['nullable', 'date', 'before_or_equal:today'],
-        ]);
-
-        $slug = $this->generateUniqueSlug($validated['name']);
+        $validated = $request->validate($this->encryptedDetailRules());
 
         $child = Child::create([
-            'name' => $validated['name'],
-            'slug' => $slug,
-            'birth_date' => $validated['birth_date'] ?? null,
+            'name_enc' => $validated['name_enc'],
+            'iv_name' => $validated['iv_name'],
+            'slug' => $this->generateUniqueSlug(),
+            'birth_date_enc' => $validated['birth_date_enc'] ?? null,
+            'iv_birth_date' => $validated['iv_birth_date'] ?? null,
             'created_by' => $request->user()->id,
         ]);
 
@@ -90,14 +92,13 @@ class ChildController extends Controller
     {
         Gate::authorize('update', $child);
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:100', 'regex:/^[\pL\pN\s\-.,\'&()]+$/u'],
-            'birth_date' => ['nullable', 'date', 'before_or_equal:today'],
-        ]);
+        $validated = $request->validate($this->encryptedDetailRules());
 
         $child->update([
-            'name' => $validated['name'],
-            'birth_date' => $validated['birth_date'] ?? null,
+            'name_enc' => $validated['name_enc'],
+            'iv_name' => $validated['iv_name'],
+            'birth_date_enc' => $validated['birth_date_enc'] ?? null,
+            'iv_birth_date' => $validated['iv_birth_date'] ?? null,
         ]);
 
         return response()->json(['data' => $this->formatChild($child, $request->user())]);
@@ -181,10 +182,11 @@ class ChildController extends Controller
             'data' => [
                 'id' => $child->id,
                 'slug' => $child->slug,
-                'name' => $child->name,
-                'birth_date' => $child->birth_date?->toDateString(),
+                'name_enc' => $child->name_enc,
+                'iv_name' => $child->iv_name,
+                'birth_date_enc' => $child->birth_date_enc,
+                'iv_birth_date' => $child->iv_birth_date,
                 'avatar_color' => $child->avatar_color,
-                'age' => $child->ageAt(),
                 'created_by' => $child->created_by,
                 'photo_count' => $child->photos_count,
                 'storage_used' => $quota['used_bytes'],
@@ -209,10 +211,11 @@ class ChildController extends Controller
         return [
             'id' => $child->id,
             'slug' => $child->slug,
-            'name' => $child->name,
-            'birth_date' => $child->birth_date?->toDateString(),
+            'name_enc' => $child->name_enc,
+            'iv_name' => $child->iv_name,
+            'birth_date_enc' => $child->birth_date_enc,
+            'iv_birth_date' => $child->iv_birth_date,
             'avatar_color' => $child->avatar_color,
-            'age' => $child->ageAt(),
             'member_count' => $child->users()->count(),
             'photo_count' => $child->photos()->count(),
             'role' => $pivot?->role,
@@ -233,16 +236,29 @@ class ChildController extends Controller
         return in_array($role, ['owner', 'admin'], true) || (bool) $granted;
     }
 
-    private function generateUniqueSlug(string $name): string
+    /**
+     * Child name and date of birth arrive as client-side ciphertext (base64) with a hex IV.
+     *
+     * @return array<string, list<string>>
+     */
+    private function encryptedDetailRules(): array
     {
-        $base = Str::slug($name);
-        $slug = $base;
-        $counter = 2;
+        return [
+            'name_enc' => ['required', 'string', 'max:1024', 'regex:'.self::BASE64_PATTERN],
+            'iv_name' => ['required', 'string', 'regex:'.self::IV_PATTERN],
+            'birth_date_enc' => ['nullable', 'string', 'max:512', 'regex:'.self::BASE64_PATTERN],
+            'iv_birth_date' => ['nullable', 'required_with:birth_date_enc', 'string', 'regex:'.self::IV_PATTERN],
+        ];
+    }
 
-        while (Child::where('slug', $slug)->exists()) {
-            $slug = "{$base}-{$counter}";
-            $counter++;
-        }
+    /**
+     * Random, never derived from the child's name.
+     */
+    private function generateUniqueSlug(): string
+    {
+        do {
+            $slug = Str::lower(Str::random(10));
+        } while (Child::where('slug', $slug)->exists());
 
         return $slug;
     }

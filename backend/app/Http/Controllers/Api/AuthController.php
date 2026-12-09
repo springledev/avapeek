@@ -101,7 +101,8 @@ class AuthController extends Controller
 
             return [$user, [
                 'child_id' => $invite->child_id,
-                'child_name' => $invite->child->name,
+                'child_name_enc' => $invite->child_name_enc,
+                'iv_child_name' => $invite->iv_child_name,
                 'child_slug' => $invite->child->slug,
             ]];
         });

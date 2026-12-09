@@ -432,7 +432,7 @@ class PhotoController extends Controller
     private function createdPhotoResponse(Photo $photo, User $user, int $status = 201): JsonResponse
     {
         $photo->load(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }]);
         $photo->loadCount('comments');
 
@@ -448,7 +448,7 @@ class PhotoController extends Controller
         $memberships = $this->viewerMemberships($user);
 
         $query = Photo::visibleTo($user)->with(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }])->withCount('comments');
@@ -501,7 +501,7 @@ class PhotoController extends Controller
         Gate::authorize('view', $photo);
 
         $photo->load(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }]);
@@ -560,7 +560,7 @@ class PhotoController extends Controller
         $photo->update($validated);
 
         $photo->load(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }]);
@@ -577,7 +577,7 @@ class PhotoController extends Controller
         $accessibleChildIds = $user->children()->pluck('children.id');
         $memberships = $this->viewerMemberships($user);
         $photos = Photo::visibleTo($user)->with(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }])

@@ -93,7 +93,7 @@ class DemoDataService
      * What clear() would do, without changing anything. `blockers` lists anything that
      * would take real data with it; clear() refuses to run while there are any.
      *
-     * @return array{users: int, children: list<string>, photos: int, realAccounts: int, realMembersLosingAccess: int, blockers: list<string>}
+     * @return array{users: int, children: int, photos: int, realAccounts: int, realMembersLosingAccess: int, blockers: list<string>}
      */
     public function clearPlan(): array
     {
@@ -110,7 +110,7 @@ class DemoDataService
                 ->whereNotIn('user_id', $userIds)
                 ->exists();
             if ($hasRealOwner) {
-                $blockers[] = "{$child->name} now belongs to a real account.";
+                $blockers[] = "Demo child #{$child->id} now belongs to a real account.";
             }
         }
 
@@ -132,7 +132,7 @@ class DemoDataService
 
         return [
             'users' => $userIds->count(),
-            'children' => $children->pluck('name')->all(),
+            'children' => $children->count(),
             'photos' => Photo::query()
                 ->where(fn ($query) => $query
                     ->whereIn('uploaded_by', $userIds)
@@ -225,9 +225,11 @@ class DemoDataService
         $rose = $this->createUser('rose', 'Grandma Rose');
         $ben = $this->createUser('ben', 'Uncle Ben');
 
-        $mia = $this->createChild('Mia', now()->subYears(6)->subDays(40), '#FF6B6B', $alex['user']);
-        $leo = $this->createChild('Leo', now()->subYears(3)->subDays(75), '#4ECDC4', $alex['user']);
-        $deks = [$mia->id => $this->crypto->generateKey(), $leo->id => $this->crypto->generateKey()];
+        $miaDek = $this->crypto->generateKey();
+        $leoDek = $this->crypto->generateKey();
+        $mia = $this->createChild('Mia', now()->subYears(6)->subDays(40), '#FF6B6B', $alex['user'], $miaDek);
+        $leo = $this->createChild('Leo', now()->subYears(3)->subDays(75), '#4ECDC4', $alex['user'], $leoDek);
+        $deks = [$mia->id => $miaDek, $leo->id => $leoDek];
 
         foreach ([$mia, $leo] as $child) {
             $this->addMember($child, $alex, 'owner', 'parent', true, $deks[$child->id]);
@@ -289,12 +291,21 @@ class DemoDataService
         return ['user' => $user, 'kek' => $kek];
     }
 
-    private function createChild(string $name, \DateTimeInterface $birthDate, string $avatarColor, User $creator): Child
+    /**
+     * The name and birth date are sealed with the child's DEK like the browser does,
+     * so the demo never writes them as plaintext.
+     */
+    private function createChild(string $name, \DateTimeInterface $birthDate, string $avatarColor, User $creator, string $dek): Child
     {
+        $encryptedName = $this->crypto->encryptString($name, $dek);
+        $encryptedBirthDate = $this->crypto->encryptString($birthDate->format('Y-m-d'), $dek);
+
         return Child::create([
-            'name' => $name,
-            'slug' => Str::slug($name),
-            'birth_date' => $birthDate,
+            'name_enc' => $encryptedName['encrypted'],
+            'iv_name' => $encryptedName['iv'],
+            'slug' => Str::lower(Str::random(10)),
+            'birth_date_enc' => $encryptedBirthDate['encrypted'],
+            'iv_birth_date' => $encryptedBirthDate['iv'],
             'avatar_color' => $avatarColor,
             'created_by' => $creator->id,
         ]);

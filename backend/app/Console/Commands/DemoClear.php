@@ -31,10 +31,9 @@ class DemoClear extends Command
             return self::FAILURE;
         }
 
-        $children = $plan['children'] === [] ? 'none' : implode(', ', $plan['children']);
         $this->warn('This permanently deletes the demo data only:');
         $this->line("  - {$plan['users']} demo account(s) (@".DemoDataService::EMAIL_DOMAIN.')');
-        $this->line("  - children: {$children}");
+        $this->line("  - {$plan['children']} demo child profile(s)");
         $this->line("  - {$plan['photos']} photo(s) and their stored files");
 
         if ($plan['realAccounts'] > 0) {

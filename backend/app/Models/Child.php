@@ -16,15 +16,13 @@ class Child extends Model
     use HasFactory;
 
     protected $fillable = [
-        'name',
+        'name_enc',
+        'iv_name',
         'slug',
-        'birth_date',
+        'birth_date_enc',
+        'iv_birth_date',
         'avatar_color',
         'created_by',
-    ];
-
-    protected $casts = [
-        'birth_date' => 'date',
     ];
 
     public function users(): BelongsToMany
@@ -57,29 +55,5 @@ class Child extends Model
     public function invites(): HasMany
     {
         return $this->hasMany(Invite::class);
-    }
-
-    public function ageAt(?\DateTime $date = null): ?string
-    {
-        if (! $this->birth_date) {
-            return null;
-        }
-
-        $date = $date ?? now();
-        $diff = $this->birth_date->diff($date);
-
-        if ($diff->y === 0 && $diff->m === 0) {
-            return "{$diff->d} days old";
-        }
-
-        if ($diff->y === 0) {
-            return "{$diff->m} month".($diff->m > 1 ? 's' : '').' old';
-        }
-
-        if ($diff->y < 5) {
-            return "{$diff->y} year".($diff->y > 1 ? 's' : '').", {$diff->m} month".($diff->m > 1 ? 's' : '');
-        }
-
-        return "{$diff->y} years old";
     }
 }
