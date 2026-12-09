@@ -35,6 +35,10 @@ function makeChild(id: number, name: string): Child {
   return {
     id,
     slug: name.toLowerCase(),
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name,
     birth_date: null,
     avatar_color: '#FF6B6B',
@@ -60,7 +64,8 @@ function setChildren(
       .filter((c) => !keyless.includes(c.id))
       .map((c) => ({
         child_id: c.id,
-        child_name: c.name,
+        name_enc: null,
+        iv_name: null,
         encrypted_dek: 'dek',
         wrap_type: 'kek' as const,
         key_version: 1,

@@ -68,7 +68,6 @@ trait FormatsPhotos
                 ->values(),
             'children' => $photo->children?->map(fn (Child $child) => [
                 'id' => $child->id,
-                'name' => $child->name,
                 'avatar_color' => $child->avatar_color,
                 'encrypted_pek' => $child->pivot->encrypted_pek,
                 'iv_pek' => $child->pivot->iv_pek,

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AlbumImportController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChildController;
 use App\Http\Controllers\Api\ChildExportController;
@@ -11,8 +12,10 @@ use App\Http\Controllers\Api\MemoryController;
 use App\Http\Controllers\Api\MfaController;
 use App\Http\Controllers\Api\PhotoBulkController;
 use App\Http\Controllers\Api\PhotoController;
+use App\Http\Controllers\Api\PublicShareController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\QuotaController;
+use App\Http\Controllers\Api\ShareLinkController;
 use App\Http\Controllers\Api\StorageInfoController;
 use App\Http\Controllers\Api\TagController;
 use Illuminate\Support\Facades\Route;
@@ -31,6 +34,16 @@ Route::post('/auth/mfa/passkey/options', [MfaController::class, 'passkeyOptions'
 Route::get('/invites/{token}', [InviteController::class, 'show'])
     ->middleware('throttle:10,1')
     ->where('token', '[A-Za-z0-9]{32,}');
+
+// View-only share links (no auth). Only ciphertext and presigned URLs; 404 for anything
+// unknown, revoked, expired or outside the link. Photos are looked up through the link only.
+Route::middleware(['share.headers', 'throttle:share-public'])->group(function () {
+    Route::get('/public/shares/{token}', [PublicShareController::class, 'show'])
+        ->where('token', '[A-Za-z0-9]{32,128}');
+    Route::get('/public/shares/{token}/photos/{photo}/original', [PublicShareController::class, 'original'])
+        ->where('token', '[A-Za-z0-9]{32,128}')
+        ->whereUuid('photo');
+});
 
 // Protected routes
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
@@ -58,6 +71,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     // Children
     Route::get('/children', [ChildController::class, 'index']);
     Route::post('/children', [ChildController::class, 'store']);
+
+    // Encrypted album archive import: creates an album the caller owns (ciphertext only)
+    Route::post('/imports', [AlbumImportController::class, 'store'])->middleware('throttle:import');
 
     // Web Push (generic notifications; endpoint/keys are never returned)
     Route::get('/push/config', [PushController::class, 'config']);
@@ -120,6 +136,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('/children/{child}/tags', [TagController::class, 'index']);
         Route::post('/children/{child}/tags', [TagController::class, 'store'])->middleware('throttle:tags');
 
+        // View-only share links (ciphertext labels and link-key wraps only)
+        Route::get('/children/{child}/share-links', [ShareLinkController::class, 'index']);
+        Route::post('/children/{child}/share-links', [ShareLinkController::class, 'store'])->middleware('throttle:share-links');
+
         // Export listings (ciphertext only, any member)
         Route::middleware('throttle:export')->group(function () {
             Route::get('/children/{child}/export/photos', [ChildExportController::class, 'photos']);
@@ -139,6 +159,16 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
         // Owner only
         Route::middleware('child.owner')->group(function () {
+            // Encrypted album archive import into an album created by POST /imports
+            Route::middleware('throttle:import')->group(function () {
+                Route::get('/imports/{child}', [AlbumImportController::class, 'show']);
+                Route::post('/imports/{child}/comments', [AlbumImportController::class, 'comments']);
+            });
+            Route::post('/imports/{child}/photos', [PhotoController::class, 'importUpload'])->middleware('throttle:upload');
+            Route::post('/imports/{child}/photos/{uuid}/complete', [PhotoController::class, 'importComplete'])
+                ->middleware('throttle:upload')
+                ->whereUuid('uuid');
+
             Route::patch('/children/{child}/members/{user}', [ChildMembershipController::class, 'updateRole']);
             Route::post('/children/{child}/transfer-ownership', [ChildMembershipController::class, 'transferOwnership'])
                 ->middleware('throttle:password-confirm');
@@ -151,6 +181,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     // Pending invites (invites the current user has sent that haven't been accepted)
     Route::get('/invites/pending', [InviteController::class, 'pending']);
     Route::delete('/invites/{invite}', [InviteController::class, 'destroy']);
+
+    // Share links (revocation: the creator or an owner/admin of the link's child)
+    Route::delete('/share-links/{shareLink}', [ShareLinkController::class, 'destroy'])->whereNumber('shareLink');
 
     // Encryption Keys
     Route::get('/encryption-keys', [EncryptionKeysController::class, 'index']);

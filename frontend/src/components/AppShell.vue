@@ -14,7 +14,7 @@ const recentsStore = useRecentsStore()
 const feedStore = useFeedStore()
 
 const showShell = computed(() => {
-  const authPaths = ['/login', '/register', '/invite/']
+  const authPaths = ['/login', '/register', '/invite/', '/s/']
   return !authPaths.some((p) => route.path.startsWith(p))
 })
 

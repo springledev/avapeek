@@ -18,6 +18,7 @@ import { MIN_PASSWORD_LENGTH, newPasswordError } from '@/lib/password-rules'
 import type {
   User,
   EncryptionKey,
+  AcceptedChild,
   LoginRequest,
   PasswordProof,
   PreloginResponse,
@@ -138,7 +139,7 @@ export const useAuthStore = defineStore('auth', () => {
     displayName: string,
     inviteToken?: string,
     staySignedIn: boolean = true,
-  ): Promise<{ child_id: number; child_name: string; child_slug: string } | null> {
+  ): Promise<AcceptedChild | null> {
     isLoading.value = true
     error.value = null
 

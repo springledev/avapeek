@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Plus, ChevronRight } from '@lucide/vue'
+import { Plus, ChevronRight, Upload } from '@lucide/vue'
 import { ref, onMounted } from 'vue'
 import { toast } from 'vue-sonner'
 import { useChildStore } from '@/stores/child'
 import CreateChildSheet from '@/components/CreateChildSheet.vue'
+import AlbumArchiveImportSheet from '@/components/AlbumArchiveImportSheet.vue'
 import UiAvatar from '@/components/ui/UiAvatar.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
@@ -12,6 +13,7 @@ import UiLoadError from '@/components/ui/UiLoadError.vue'
 const childStore = useChildStore()
 
 const showAddSheet = ref(false)
+const showImportSheet = ref(false)
 const finishingId = ref<number | null>(null)
 
 function needsKeySetup(child: { id: number; role: string }): boolean {
@@ -71,7 +73,10 @@ onMounted(async () => {
       message="Create a profile to start building their photo album."
     >
       <template #action>
-        <UiButton variant="accent" @click="showAddSheet = true">Create first profile</UiButton>
+        <div class="kids__empty-actions">
+          <UiButton variant="accent" @click="showAddSheet = true">Create first profile</UiButton>
+          <UiButton variant="subtle" @click="showImportSheet = true">Import an album</UiButton>
+        </div>
       </template>
     </UiEmptyState>
 
@@ -107,9 +112,18 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+
+    <div v-if="childStore.children.length > 0" class="kids__import">
+      <UiButton variant="subtle" @click="showImportSheet = true">
+        <Upload :size="16" />
+        Import album
+      </UiButton>
+      <p class="kids__import-text">From an encrypted .avapeek archive, e.g. moved from another server.</p>
+    </div>
   </div>
 
   <CreateChildSheet :open="showAddSheet" @close="showAddSheet = false" />
+  <AlbumArchiveImportSheet :open="showImportSheet" @close="showImportSheet = false" />
 </template>
 
 <style scoped>
@@ -130,6 +144,27 @@ onMounted(async () => {
   line-height: var(--lh-title);
   color: var(--color-ink);
   margin: 0;
+}
+
+.kids__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.kids__import {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.kids__import-text {
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--color-ink-soft);
 }
 
 .kids__list {

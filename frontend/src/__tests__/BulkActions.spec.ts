@@ -30,6 +30,7 @@ vi.mock('@/stores/child', () => ({
       { id: 1, name: 'Ana', avatar_color: null },
       { id: 2, name: 'Bo', avatar_color: null },
     ],
+    childName: (id: number) => (id === 1 ? 'Ana' : 'Bo'),
     tryGetChildDEK: async () => null,
     isPhotoLocked: () => false,
     canUploadTo: () => true,

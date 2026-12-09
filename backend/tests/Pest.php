@@ -48,3 +48,18 @@ function something()
 {
     // ..
 }
+
+/**
+ * Child name and birth date as the browser sends them: base64 ciphertext with a hex IV.
+ *
+ * @return array{name_enc: string, iv_name: string, birth_date_enc: string, iv_birth_date: string}
+ */
+function encryptedChildDetails(): array
+{
+    return [
+        'name_enc' => base64_encode(random_bytes(24)),
+        'iv_name' => bin2hex(random_bytes(16)),
+        'birth_date_enc' => base64_encode(random_bytes(26)),
+        'iv_birth_date' => bin2hex(random_bytes(16)),
+    ];
+}

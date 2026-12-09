@@ -57,7 +57,7 @@ class MemoryController extends Controller
         $memberships = $this->viewerMemberships($user);
 
         $photos = $query->with(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }])->withCount('comments')

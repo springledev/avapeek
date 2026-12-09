@@ -356,7 +356,12 @@ describe('auth store', () => {
   })
 
   it('returns the accepted child when registration auto-accepts an invite', async () => {
-    const acceptedChild = { child_id: 7, child_name: 'Wren', child_slug: 'wren' }
+    const acceptedChild = {
+      child_id: 7,
+      child_slug: 'wren',
+      child_name_enc: null,
+      iv_child_name: null,
+    }
     vi.mocked(api.post).mockResolvedValue(ok(makeAuthResponse({ accepted_child: acceptedChild })))
 
     const store = useAuthStore()

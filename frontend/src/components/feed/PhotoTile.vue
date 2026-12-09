@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
         v-for="child in visibleChildren"
         :key="child.id"
         :id="child.id"
-        :name="child.name"
+        :name="childStore.childName(child.id)"
         :color-hex="child.avatar_color"
         :size="24"
       />

@@ -11,6 +11,8 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiSheet from '@/components/ui/UiSheet.vue'
 import UiLoadError from '@/components/ui/UiLoadError.vue'
 import ChildExportSheet from '@/components/ChildExportSheet.vue'
+import AlbumArchiveExportSheet from '@/components/AlbumArchiveExportSheet.vue'
+import ChildShareLinks from '@/components/share/ChildShareLinks.vue'
 import PasswordConfirmSheet from '@/components/PasswordConfirmSheet.vue'
 import AdminPendingAccessBanner from '@/components/AdminPendingAccessBanner.vue'
 import { invalidatePendingGrants } from '@/services/pending-grants'
@@ -50,6 +52,7 @@ const sortedMembers = computed(() =>
 const pendingChildInvites = ref<
   Array<{
     id: number
+    child_id: number
     role: string
     relationship: string | null
     token: string
@@ -77,6 +80,7 @@ const isSaving = ref(false)
 const today = new Date().toISOString().split('T')[0]
 
 const showExportSheet = ref(false)
+const showArchiveSheet = ref(false)
 
 const showDeleteSheet = ref(false)
 const deleteConfirmName = ref('')
@@ -167,7 +171,7 @@ async function fetchPendingInvites() {
   try {
     const invites = await loadPendingInvites()
     pendingChildInvites.value = invites.filter(
-      (i: { child_name: string }) => i.child_name === child.value?.name,
+      (i: { child_id: number }) => i.child_id === child.value?.id,
     )
   } catch {
     /**/
@@ -498,10 +502,23 @@ function formatLastActive(dateStr: string | null): string {
       </div>
 
       <div class="child-settings__section">
+        <ChildShareLinks :child-id="childId" />
+      </div>
+
+      <div class="child-settings__section">
         <h3 class="child-settings__section-title">Export</h3>
-        <UiButton variant="subtle" @click="showExportSheet = true">
-          Download all photos
-        </UiButton>
+        <div class="child-settings__export-actions">
+          <UiButton variant="subtle" @click="showExportSheet = true">
+            Download all photos
+          </UiButton>
+          <UiButton
+            v-if="childStore.hasOwnKey(child.id)"
+            variant="subtle"
+            @click="showArchiveSheet = true"
+          >
+            Move / back up album
+          </UiButton>
+        </div>
       </div>
 
       <div v-if="canDelete" class="child-settings__section">
@@ -612,6 +629,13 @@ function formatLastActive(dateStr: string | null): string {
     :open="showExportSheet"
     :child="{ id: child.id, name: child.name }"
     @close="showExportSheet = false"
+  />
+
+  <AlbumArchiveExportSheet
+    v-if="child"
+    :open="showArchiveSheet"
+    :child="{ id: child.id, name: child.name }"
+    @close="showArchiveSheet = false"
   />
 
   <UiSheet :open="showEditSheet" title="Edit profile" @close="showEditSheet = false">
@@ -749,6 +773,12 @@ function formatLastActive(dateStr: string | null): string {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
+}
+
+.child-settings__export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
 .child-settings__section-title {

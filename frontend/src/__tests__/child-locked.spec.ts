@@ -21,6 +21,10 @@ function makeChild(overrides: Partial<Child> = {}): Child {
   return {
     id: 7,
     slug: 'emma',
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: 'Emma',
     birth_date: null,
     avatar_color: '#FF6B6B',
@@ -50,8 +54,22 @@ describe('child store locked albums', () => {
       makeChild({ id: 3, role: 'admin' }),
     ]
     auth.setEncryptionKeys([
-      { child_id: 3, child_name: 'C', encrypted_dek: 'x', wrap_type: 'kek', key_version: 1 },
-      { child_id: 2, child_name: 'B', encrypted_dek: 'x', wrap_type: 'public_key', key_version: 1 },
+      {
+        child_id: 3,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'x',
+        wrap_type: 'kek',
+        key_version: 1,
+      },
+      {
+        child_id: 2,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'x',
+        wrap_type: 'public_key',
+        key_version: 1,
+      },
     ])
 
     expect(store.lockedChildren.map((c) => c.id)).toEqual([2])
@@ -61,7 +79,14 @@ describe('child store locked albums', () => {
 
     auth.setEncryptionKeys([
       ...auth.encryptionKeys,
-      { child_id: 2, child_name: 'B', encrypted_dek: 'y', wrap_type: 'kek', key_version: 1 },
+      {
+        child_id: 2,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'y',
+        wrap_type: 'kek',
+        key_version: 1,
+      },
     ])
     expect(store.lockedChildren).toEqual([])
   })

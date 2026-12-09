@@ -4,27 +4,30 @@ use App\Models\Child;
 use App\Models\ChildUser;
 use App\Models\EncryptionKey;
 use App\Models\User;
+use Illuminate\Support\Arr;
 
 describe('POST /api/children', function () {
     it('creates a child profile and assigns the user as owner', function () {
         $user = User::factory()->create();
 
         $response = $this->actingAs($user, 'sanctum')
-            ->postJson('/api/children', [
-                'name' => 'Emma',
-                'birth_date' => '2024-03-15',
-            ]);
+            ->postJson('/api/children', $details = encryptedChildDetails());
 
         $response->assertStatus(201)
-            ->assertJsonPath('data.name', 'Emma')
-            ->assertJsonPath('data.birth_date', '2024-03-15')
+            ->assertJsonPath('data.name_enc', $details['name_enc'])
+            ->assertJsonPath('data.iv_name', $details['iv_name'])
+            ->assertJsonPath('data.birth_date_enc', $details['birth_date_enc'])
+            ->assertJsonPath('data.iv_birth_date', $details['iv_birth_date'])
+            ->assertJsonMissingPath('data.name')
+            ->assertJsonMissingPath('data.birth_date')
+            ->assertJsonMissingPath('data.age')
             ->assertJsonPath('data.role', 'owner')
             ->assertJsonPath('data.relationship', 'parent')
             ->assertJsonPath('data.member_count', 1)
             ->assertJsonPath('data.storage_used', 0);
 
         $this->assertDatabaseHas('children', [
-            'name' => 'Emma',
+            'name_enc' => $details['name_enc'],
             'created_by' => $user->id,
         ]);
 
@@ -43,7 +46,7 @@ describe('POST /api/children', function () {
         $user = User::factory()->create();
 
         $response = $this->actingAs($user, 'sanctum')
-            ->postJson('/api/children', ['name' => 'Emma']);
+            ->postJson('/api/children', Arr::only(encryptedChildDetails(), ['name_enc', 'iv_name']));
 
         $color = $response->json('data.avatar_color');
 
@@ -54,15 +57,15 @@ describe('POST /api/children', function () {
         $user = User::factory()->create();
 
         $response = $this->actingAs($user, 'sanctum')
-            ->postJson('/api/children', ['name' => 'Emma']);
+            ->postJson('/api/children', Arr::only(encryptedChildDetails(), ['name_enc', 'iv_name']));
 
         $response->assertStatus(201)
-            ->assertJsonPath('data.birth_date', null)
-            ->assertJsonPath('data.age', null);
+            ->assertJsonPath('data.birth_date_enc', null)
+            ->assertJsonPath('data.iv_birth_date', null);
     });
 
     it('requires authentication', function () {
-        $response = $this->postJson('/api/children', ['name' => 'Emma']);
+        $response = $this->postJson('/api/children', encryptedChildDetails());
 
         $response->assertStatus(401);
     });
@@ -74,32 +77,63 @@ describe('POST /api/children', function () {
             ->postJson('/api/children', []);
 
         $response->assertStatus(422)
-            ->assertJsonValidationErrors(['name']);
+            ->assertJsonValidationErrors(['name_enc', 'iv_name']);
     });
 
-    it('validates name max length', function () {
+    it('validates ciphertext max length', function () {
         $user = User::factory()->create();
 
         $response = $this->actingAs($user, 'sanctum')
             ->postJson('/api/children', [
-                'name' => str_repeat('a', 101),
+                'name_enc' => str_repeat('a', 1025),
+                'iv_name' => bin2hex(random_bytes(16)),
             ]);
 
         $response->assertStatus(422)
-            ->assertJsonValidationErrors(['name']);
+            ->assertJsonValidationErrors(['name_enc']);
     });
 
-    it('validates birth_date format', function () {
+    it('rejects plaintext and non-base64 values', function () {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user, 'sanctum')
-            ->postJson('/api/children', [
-                'name' => 'Emma',
-                'birth_date' => 'not-a-date',
-            ]);
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/children', ['name' => 'Emma', 'birth_date' => '2024-03-15'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['name_enc', 'iv_name']);
 
-        $response->assertStatus(422)
-            ->assertJsonValidationErrors(['birth_date']);
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/children', [...encryptedChildDetails(), 'name_enc' => 'Emma is not base64!'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['name_enc']);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/children', [...encryptedChildDetails(), 'birth_date_enc' => '2024-03-15'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['birth_date_enc']);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/children', [...encryptedChildDetails(), 'iv_name' => 'short'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['iv_name']);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/children', Arr::only(encryptedChildDetails(), ['name_enc', 'iv_name', 'birth_date_enc']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['iv_birth_date']);
+
+        expect(Child::count())->toBe(0);
+    });
+
+    it('gives random slugs that are not derived from the name', function () {
+        $user = User::factory()->create();
+
+        $slugs = collect(range(1, 3))->map(fn () => $this->actingAs($user, 'sanctum')
+            ->postJson('/api/children', encryptedChildDetails())
+            ->assertCreated()
+            ->json('data.slug'));
+
+        expect($slugs->unique())->toHaveCount(3)
+            ->and($slugs->every(fn ($slug) => preg_match('/^[a-z0-9]{10}$/', $slug) === 1))->toBeTrue();
     });
 });
 
@@ -192,12 +226,12 @@ describe('GET /api/children', function () {
         $response->assertJsonPath('data.0.member_count', 2);
     });
 
-    it('includes age when birth_date is set', function () {
+    it('returns only ciphertext for name and birth date', function () {
         $user = User::factory()->create();
 
         $child = Child::factory()->create([
             'created_by' => $user->id,
-            'birth_date' => now()->subYears(2),
+            ...encryptedChildDetails(),
         ]);
         ChildUser::create([
             'child_id' => $child->id,
@@ -208,7 +242,11 @@ describe('GET /api/children', function () {
         $response = $this->actingAs($user, 'sanctum')
             ->getJson('/api/children');
 
-        expect($response->json('data.0.age'))->toContain('years');
+        $response->assertJsonPath('data.0.name_enc', $child->name_enc)
+            ->assertJsonPath('data.0.birth_date_enc', $child->birth_date_enc)
+            ->assertJsonMissingPath('data.0.name')
+            ->assertJsonMissingPath('data.0.birth_date')
+            ->assertJsonMissingPath('data.0.age');
     });
 
     it('requires authentication', function () {
@@ -226,8 +264,7 @@ describe('GET /api/children/{child}', function () {
         ]);
 
         $child = Child::factory()->create([
-            'name' => 'Emma',
-            'birth_date' => '2024-03-15',
+            ...encryptedChildDetails(),
             'created_by' => $user->id,
         ]);
         ChildUser::create([
@@ -247,8 +284,12 @@ describe('GET /api/children/{child}', function () {
             ->getJson("/api/children/{$child->id}");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.name', 'Emma')
-            ->assertJsonPath('data.birth_date', '2024-03-15')
+            ->assertJsonPath('data.name_enc', $child->name_enc)
+            ->assertJsonPath('data.iv_name', $child->iv_name)
+            ->assertJsonPath('data.birth_date_enc', $child->birth_date_enc)
+            ->assertJsonMissingPath('data.name')
+            ->assertJsonMissingPath('data.birth_date')
+            ->assertJsonMissingPath('data.age')
             ->assertJsonPath('data.storage_used', 0);
 
         $members = $response->json('data.members');

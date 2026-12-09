@@ -43,6 +43,9 @@ describe('GET /api/encryption-keys', function () {
             ->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.encrypted_dek', 'shared')
+            ->assertJsonPath('data.0.name_enc', $child->name_enc)
+            ->assertJsonPath('data.0.iv_name', $child->iv_name)
+            ->assertJsonMissingPath('data.0.child_name')
             ->assertJsonPath('data.0.wrap_type', EncryptionKey::WRAP_PUBLIC_KEY);
     });
 });

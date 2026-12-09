@@ -27,6 +27,8 @@ class InviteController extends Controller
             'role' => ['required', 'string', 'in:member,admin'],
             'relationship' => ['nullable', 'string', 'max:30'],
             'can_upload' => ['sometimes', 'boolean'],
+            'child_name_enc' => ['nullable', 'string', 'max:1024', 'regex:/^[A-Za-z0-9+\/]+={0,2}$/', 'required_with:iv_child_name'],
+            'iv_child_name' => ['nullable', 'string', 'regex:/^[0-9a-f]{32}$/', 'required_with:child_name_enc'],
         ]);
 
         if ($validated['role'] === 'admin') {
@@ -46,6 +48,8 @@ class InviteController extends Controller
             'role' => $validated['role'],
             'relationship' => $validated['relationship'] ?? null,
             'can_upload' => $validated['can_upload'] ?? true,
+            'child_name_enc' => $validated['child_name_enc'] ?? null,
+            'iv_child_name' => $validated['iv_child_name'] ?? null,
             'invited_by' => $request->user()->id,
             'expires_at' => now()->addDays(7),
             'created_at' => now(),
@@ -70,7 +74,7 @@ class InviteController extends Controller
     /**
      * Show invite preview details.
      *
-     * Returns child name, inviter name, role, and relationship so the invitee
+     * Returns the encrypted child name (key lives in the URL fragment), inviter name, role, and relationship so the invitee
      * can see what they're accepting before logging in. No auth required.
      */
     public function show(string $token): JsonResponse
@@ -109,7 +113,8 @@ class InviteController extends Controller
         return response()->json([
             'data' => [
                 'token' => $invite->token,
-                'child_name' => $invite->child->name,
+                'child_name_enc' => $invite->child_name_enc,
+                'iv_child_name' => $invite->iv_child_name,
                 'inviter_name' => $invite->inviter->display_name,
                 'role' => $invite->role,
                 'relationship' => $invite->relationship,
@@ -192,7 +197,8 @@ class InviteController extends Controller
             'data' => [
                 'child_id' => $invite->child_id,
                 'child_slug' => $invite->child->slug,
-                'child_name' => $invite->child->name,
+                'child_name_enc' => $invite->child_name_enc,
+                'iv_child_name' => $invite->iv_child_name,
             ],
         ], 200);
     }
@@ -219,7 +225,9 @@ class InviteController extends Controller
             ->get()
             ->map(fn (Invite $invite) => [
                 'id' => $invite->id,
-                'child_name' => $invite->child->name,
+                'child_id' => $invite->child_id,
+                'child_name_enc' => $invite->child_name_enc,
+                'iv_child_name' => $invite->iv_child_name,
                 'role' => $invite->role,
                 'relationship' => $invite->relationship,
                 'can_upload' => $invite->can_upload,

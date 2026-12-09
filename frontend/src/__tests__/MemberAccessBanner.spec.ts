@@ -33,6 +33,10 @@ function makeChild(id: number, name: string, role = 'member'): Child {
   return {
     id,
     slug: name.toLowerCase(),
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name,
     birth_date: null,
     avatar_color: '#fff',
@@ -145,7 +149,14 @@ describe('member access banner in the feed', () => {
     expect(banners()).toHaveLength(1)
 
     useAuthStore().setEncryptionKeys([
-      { child_id: 1, child_name: 'Wren', encrypted_dek: 'x', wrap_type: 'kek', key_version: 1 },
+      {
+        child_id: 1,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'x',
+        wrap_type: 'kek',
+        key_version: 1,
+      },
     ])
     await flushPromises()
 

@@ -15,7 +15,8 @@ vi.mock('@/services/api', () => ({
 }))
 
 vi.mock('@/crypto/encrypt', () => ({
-  encryptString: vi.fn<(text: string, dek: CryptoKey) => Promise<{ encrypted: string; iv: string }>>(),
+  encryptString:
+    vi.fn<(text: string, dek: CryptoKey) => Promise<{ encrypted: string; iv: string }>>(),
   decryptBlob: vi.fn<(buffer: ArrayBuffer, dek: CryptoKey, iv: string) => Promise<ArrayBuffer>>(),
 }))
 
@@ -32,7 +33,13 @@ const dekA = { child: 1 } as unknown as CryptoKey
 const dekB = { child: 2 } as unknown as CryptoKey
 
 function ok<T>(data: T): AxiosResponse<T> {
-  return { data, status: 200, statusText: 'OK', headers: {}, config: { headers: {} } } as unknown as AxiosResponse<T>
+  return {
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config: { headers: {} },
+  } as unknown as AxiosResponse<T>
 }
 
 /** The mocked "ciphertext" of a name is just its base64; decrypt reverses it. */
@@ -41,7 +48,13 @@ function cipher(name: string): string {
 }
 
 function apiTag(id: number, name: string, photoCount = 0) {
-  return { id, name_encrypted: cipher(name), iv_name: HEX_IV, photo_count: photoCount, created_at: '2026-10-24T10:00:00.000Z' }
+  return {
+    id,
+    name_encrypted: cipher(name),
+    iv_name: HEX_IV,
+    photo_count: photoCount,
+    created_at: '2026-10-24T10:00:00.000Z',
+  }
 }
 
 function rawTag(id: number, childId: number, name: string) {
@@ -73,7 +86,7 @@ function basePhoto(overrides: Partial<ApiPhoto> = {}): ApiPhoto {
     taken_at: null,
     created_at: '2026-10-24T10:00:00.000Z',
     tags: [],
-    children: [{ id: 1, name: 'A', avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV }],
+    children: [{ id: 1, avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV }],
     ...overrides,
   }
 }
@@ -110,7 +123,7 @@ describe('tags store', () => {
     await store.loadForChild(1)
 
     expect(api.get).toHaveBeenCalledTimes(1)
-    expect(store.tagsFor(1)).toMatchObject([{ id: 10, name: 'Spain 2026', photo_count: 3, child_id: 1 }])
+    expect(store.tagsFor(1)).toMatchObject([{ id: 10, photo_count: 3, child_id: 1 }])
     expect(decryptBlob).toHaveBeenCalledWith(expect.any(ArrayBuffer), dekA, HEX_IV)
   })
 
@@ -168,7 +181,7 @@ describe('tags store', () => {
     const [url, body] = vi.mocked(api.post).mock.calls[0]!
     expect(url).toBe('/children/1/tags')
     expect(body).toEqual({ name_encrypted: cipher('Beach day'), iv_name: HEX_IV })
-    expect(tag).toMatchObject({ id: 50, name: 'Beach day', child_id: 1 })
+    expect(tag).toMatchObject({ id: 50, child_id: 1 })
     expect(store.tagsFor(1)).toHaveLength(1)
   })
 
@@ -252,9 +265,9 @@ describe('tags store', () => {
       await store.decryptPhotoTags([
         basePhoto({
           children: [
-            { id: 1, name: 'A', avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV },
-            { id: 2, name: 'B', avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV },
-            { id: 9, name: 'Other', avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV },
+            { id: 1, avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV },
+            { id: 2, avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV },
+            { id: 9, avatar_color: null, encrypted_pek: 'p', iv_pek: HEX_IV },
           ],
         }),
       ])
@@ -271,7 +284,9 @@ describe('tags store', () => {
     vi.mocked(api.delete).mockResolvedValue(ok({}))
     const photo = (
       await store.decryptPhotoTags([
-        basePhoto({ tags: [rawTag(10, 1, 'Beach'), rawTag(30, 2, 'beach'), rawTag(11, 1, 'Park')] }),
+        basePhoto({
+          tags: [rawTag(10, 1, 'Beach'), rawTag(30, 2, 'beach'), rawTag(11, 1, 'Park')],
+        }),
       ])
     )[0] as Photo
 

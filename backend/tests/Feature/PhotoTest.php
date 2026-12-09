@@ -248,7 +248,9 @@ describe('GET /api/photos/{photo}', function () {
         $response->assertStatus(200)
             ->assertJsonStructure([
                 'data' => ['id', 'uuid', 'children', 'presigned_url'],
-            ]);
+            ])
+            ->assertJsonMissingPath('data.children.0.name');
+        expect($response->json('data.children.0'))->not->toHaveKeys(['name', 'name_enc', 'birth_date']);
     });
 
     it('prevents access to photos the user cannot see', function () {

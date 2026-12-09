@@ -69,7 +69,7 @@ class AuthSessionService
     }
 
     /**
-     * @return array<int, array{child_id: int, child_name: string|null, encrypted_dek: string, wrap_type: string, key_version: int}>
+     * @return array<int, array{child_id: int, name_enc: string|null, iv_name: string|null, encrypted_dek: string, wrap_type: string, key_version: int}>
      */
     public function encryptionKeysPayload(User $user): array
     {
@@ -78,7 +78,8 @@ class AuthSessionService
             ->get()
             ->map(fn (EncryptionKey $key): array => [
                 'child_id' => $key->child_id,
-                'child_name' => $key->child->name ?? null,
+                'name_enc' => $key->child->name_enc ?? null,
+                'iv_name' => $key->child->iv_name ?? null,
                 'encrypted_dek' => $key->encrypted_dek,
                 'wrap_type' => $key->wrap_type,
                 'key_version' => $key->key_version,

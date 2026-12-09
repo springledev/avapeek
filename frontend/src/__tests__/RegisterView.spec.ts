@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import type { AxiosResponse } from 'axios'
 import RegisterView from '@/views/RegisterView.vue'
+import { encryptString } from '@/crypto/encrypt'
+import { buildKeyFragment, exportKeyToBase64Url, rememberKeyFragment } from '@/utils/fragmentKey'
 
 vi.mock('@/services/api', () => ({
   api: {
@@ -95,6 +97,7 @@ async function mountRegisterView(initialQuery: string) {
 
 describe('RegisterView', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     vi.mocked(api.get).mockReset()
     vi.mocked(api.post).mockReset()
 
@@ -108,6 +111,13 @@ describe('RegisterView', () => {
   })
 
   it('renders the invite preview with the child, role, and inviter name', async () => {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, [
+      'encrypt',
+      'decrypt',
+    ])
+    const sealed = await encryptString('Wren', key)
+    // The invite page saw the #k= fragment and remembered it for this tab.
+    rememberKeyFragment('invite-123', buildKeyFragment(await exportKeyToBase64Url(key)))
     vi.mocked(api.get).mockImplementation((url: string) => {
       if (url === '/auth/registration-mode') {
         return Promise.resolve(ok({ data: { mode: 'invite_only' } }))
@@ -117,7 +127,39 @@ describe('RegisterView', () => {
           ok({
             data: {
               token: 'invite-123',
-              child_name: 'Wren',
+              child_name_enc: sealed.encrypted,
+              iv_child_name: sealed.iv,
+              inviter_name: 'Sam',
+              role: 'member',
+              relationship: null,
+              expires_at: new Date().toISOString(),
+            },
+          }),
+        )
+      }
+      throw new Error(`unexpected GET ${url}`)
+    })
+
+    const { wrapper } = await mountRegisterView('/register?invite_token=invite-123')
+
+    await vi.waitFor(() => expect(wrapper.find('.register__invite').text()).toContain('Wren'))
+    const invite = wrapper.find('.register__invite')
+    expect(invite.text()).toContain('member')
+    expect(invite.text()).toContain('Sam')
+  })
+
+  it('falls back to an album when the invite key is unavailable', async () => {
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === '/auth/registration-mode') {
+        return Promise.resolve(ok({ data: { mode: 'invite_only' } }))
+      }
+      if (url === '/invites/invite-123') {
+        return Promise.resolve(
+          ok({
+            data: {
+              token: 'invite-123',
+              child_name_enc: null,
+              iv_child_name: null,
               inviter_name: 'Sam',
               role: 'member',
               relationship: null,
@@ -133,7 +175,8 @@ describe('RegisterView', () => {
 
     const invite = wrapper.find('.register__invite')
     expect(invite.exists()).toBe(true)
-    expect(invite.text()).toContain('Wren')
+    expect(invite.text()).toContain('an album')
+    expect(invite.text()).not.toContain('Wren')
     expect(invite.text()).toContain('member')
     expect(invite.text()).toContain('Sam')
   })
@@ -148,7 +191,8 @@ describe('RegisterView', () => {
           ok({
             data: {
               token: 'invite-123',
-              child_name: 'Wren',
+              child_name_enc: null,
+              iv_child_name: null,
               inviter_name: 'Sam',
               role: 'member',
               relationship: null,
@@ -169,7 +213,12 @@ describe('RegisterView', () => {
           public_key: 'pub',
         },
         token: 'token-123',
-        accepted_child: { child_id: 7, child_name: 'Wren', child_slug: 'wren' },
+        accepted_child: {
+          child_id: 7,
+          child_name_enc: null,
+          iv_child_name: null,
+          child_slug: 'wren',
+        },
       }),
     )
 
@@ -250,7 +299,8 @@ describe('RegisterView', () => {
         ok({
           data: {
             token: 'invite-123',
-            child_name: 'Wren',
+            child_name_enc: null,
+            iv_child_name: null,
             inviter_name: 'Sam',
             role: 'admin',
             relationship: null,

@@ -45,7 +45,7 @@ const isAdmin = computed(() =>
 const pendingInvites = ref<
   Array<{
     id: number
-    child_name: string
+    child_id: number
     role: string
     relationship: string | null
     token: string
@@ -229,7 +229,7 @@ onMounted(() => {
       <h3 class="settings__invites-title">Pending invites</h3>
       <div v-for="inv in pendingInvites" :key="inv.id" class="settings__invite-row">
         <div>
-          <span class="settings__invite-name">{{ inv.child_name }}</span>
+          <span class="settings__invite-name">{{ childStore.childName(inv.child_id) }}</span>
           <span class="settings__invite-meta"
             >{{ inv.role }}<span v-if="inv.relationship"> · {{ inv.relationship }}</span></span
           >

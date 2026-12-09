@@ -85,6 +85,12 @@ it('seeds a family whose accounts can sign in and whose data decrypts', function
 
     expect(demoOpen(base64_decode($photo->name_encrypted), $pek, hex2bin($photo->iv_name)))->toStartWith('IMG_');
 
+    $firstChild = Child::orderBy('id')->first();
+    $firstDek = demoUnwrap(EncryptionKey::where('user_id', $alex->id)->where('child_id', $firstChild->id)->value('encrypted_dek'), $kek);
+    expect(demoOpen(base64_decode($firstChild->name_enc), $firstDek, hex2bin($firstChild->iv_name)))->toBe('Mia')
+        ->and(demoOpen(base64_decode($firstChild->birth_date_enc), $firstDek, hex2bin($firstChild->iv_birth_date)))->toMatch('/^\d{4}-\d{2}-\d{2}$/')
+        ->and($firstChild->slug)->not->toContain('mia');
+
     $tag = Tag::where('child_id', $child->id)->first();
     expect(demoOpen(base64_decode($tag->name_encrypted), $dek, hex2bin($tag->iv_name)))->not->toBe('');
 
@@ -195,7 +201,7 @@ it('does nothing on an instance without demo data', function () {
 it('refuses to clear when a real account uploaded into a demo child', function () {
     $this->artisan('avapeek:demo-seed', ['--photos' => 1])->assertSuccessful();
     $real = User::factory()->create();
-    $mia = Child::where('name', 'Mia')->first();
+    $mia = Child::orderBy('id')->first();
     ChildUser::create(['child_id' => $mia->id, 'user_id' => $real->id, 'role' => 'member']);
     $photo = Photo::factory()->create(['uploaded_by' => $real->id]);
     $photo->children()->attach($mia->id, ['encrypted_pek' => 'x', 'iv_pek' => 'y']);
@@ -208,7 +214,7 @@ it('refuses to clear when a real account uploaded into a demo child', function (
 it('refuses to clear when a demo child now belongs to a real account', function () {
     $this->artisan('avapeek:demo-seed', ['--photos' => 0])->assertSuccessful();
     $real = User::factory()->create();
-    $mia = Child::where('name', 'Mia')->first();
+    $mia = Child::orderBy('id')->first();
     ChildUser::where('child_id', $mia->id)->where('role', 'owner')->update(['role' => 'admin']);
     ChildUser::create(['child_id' => $mia->id, 'user_id' => $real->id, 'role' => 'owner']);
 
@@ -231,7 +237,7 @@ it('refuses to clear when a demo photo was shared into a real child', function (
 it('keeps a real account that joined a demo child but removes its membership', function () {
     $this->artisan('avapeek:demo-seed', ['--photos' => 1])->assertSuccessful();
     $real = User::factory()->create();
-    $mia = Child::where('name', 'Mia')->first();
+    $mia = Child::orderBy('id')->first();
     ChildUser::create(['child_id' => $mia->id, 'user_id' => $real->id, 'role' => 'member']);
 
     $this->artisan('avapeek:demo-clear', ['--force' => true])->assertSuccessful();

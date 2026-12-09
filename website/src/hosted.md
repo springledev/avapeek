@@ -19,7 +19,7 @@ The hosted version uses the same encryption as the self-hosted one. Everything b
 - comments
 - your password or any of your keys
 
-To run the service I can see account details such as your email address, child names, who is in which family, and photo dates and sizes. [How the encryption works](/security) explains this in more detail.
+To run the service I can see account details such as your email address, who is in which family, and photo dates and sizes. [How the encryption works](/security) explains this in more detail.
 
 ## Prefer to run it yourself?
 

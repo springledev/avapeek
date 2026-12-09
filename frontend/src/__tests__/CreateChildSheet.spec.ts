@@ -56,6 +56,10 @@ async function submit() {
 const created: Child = {
   id: 3,
   slug: 'emma',
+  name_enc: 'enc',
+  iv_name: 'iv',
+  birth_date_enc: null,
+  iv_birth_date: null,
   name: 'Emma',
   birth_date: null,
   avatar_color: '#fff',
