@@ -260,6 +260,7 @@ describe('child membership', () => {
       expect(sheetActions(wrapper)).toEqual([
         'Make member',
         'Transfer ownership',
+        'Create password reset link',
         'Remove from family',
       ])
     })
@@ -271,6 +272,7 @@ describe('child membership', () => {
         'Make view only',
         'Make admin',
         'Transfer ownership',
+        'Create password reset link',
         'Remove from family',
       ])
     })

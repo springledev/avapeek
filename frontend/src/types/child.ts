@@ -80,6 +80,8 @@ export interface ChildMember {
   has_key: boolean
   /** No key yet, but they can receive one: an admin must share access. */
   awaiting_key: boolean
+  /** Owner only: when this member's unused password reset link expires, or null. */
+  reset_link_expires_at?: string | null
 }
 
 export interface ChildDetail extends Child {

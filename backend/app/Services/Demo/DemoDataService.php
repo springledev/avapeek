@@ -213,6 +213,14 @@ class DemoDataService
         return User::query()->where('email', 'like', '%@'.self::EMAIL_DOMAIN)->pluck('id');
     }
 
+    /**
+     * Whether the address belongs to a demo account (shared, publicly known password).
+     */
+    public static function isDemoEmail(string $email): bool
+    {
+        return str_ends_with(strtolower($email), '@'.self::EMAIL_DOMAIN);
+    }
+
     public static function hasDemoUsers(): bool
     {
         return User::query()->where('email', 'like', '%@'.self::EMAIL_DOMAIN)->exists();

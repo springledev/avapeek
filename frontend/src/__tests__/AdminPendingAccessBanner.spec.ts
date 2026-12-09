@@ -86,6 +86,7 @@ interface Grant {
   user_id: number
   display_name: string
   public_key: string
+  keys_reset_at?: string | null
 }
 
 function grant(childId: number, userId: number, name = `Person ${userId}`): Grant {
@@ -225,5 +226,24 @@ describe('AdminPendingAccessBanner', () => {
     const wrapper = mount(AdminPendingAccessBanner)
     await flushPromises()
     expect(wrapper.find('[data-testid="pending-access-banner"]').exists()).toBe(false)
+  })
+
+  it('warns next to Approve when the person reset their keys with a link', async () => {
+    setup(['owner'])
+    grants = [
+      { ...grant(1, 9, 'Ben'), keys_reset_at: '2026-12-08T09:00:00Z' },
+      grant(1, 10, 'Cleo'),
+    ]
+    const wrapper = mount(AdminPendingAccessBanner)
+    await flushPromises()
+
+    const items = wrapper.findAll('[data-testid="pending-access-item"]')
+    const warning = items[0]!.find('[data-testid="pending-access-reset-warning"]')
+    expect(warning.text()).toContain(
+      `Ben reset their password on ${new Date('2026-12-08T09:00:00Z').toLocaleDateString()}.`,
+    )
+    expect(warning.text()).toContain('only approve if you\'ve confirmed with them directly')
+    expect(items[0]!.find('[data-testid="pending-access-approve"]').exists()).toBe(true)
+    expect(items[1]!.find('[data-testid="pending-access-reset-warning"]').exists()).toBe(false)
   })
 })

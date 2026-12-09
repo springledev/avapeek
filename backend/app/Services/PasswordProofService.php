@@ -72,7 +72,11 @@ class PasswordProofService
         ]);
     }
 
-    private function dummyHash(): string
+    /**
+     * A bcrypt hash of a random secret, checked in place of a missing one so that
+     * "no such account" takes about as long as "wrong secret".
+     */
+    public function dummyHash(): string
     {
         return self::$dummyHash ??= Hash::make(Str::random(40));
     }

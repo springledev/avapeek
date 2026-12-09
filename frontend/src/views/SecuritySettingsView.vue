@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
   ShieldCheck,
   Smartphone,
@@ -9,6 +9,7 @@ import {
   Download,
   Check,
   Trash2,
+  LifeBuoy,
 } from '@lucide/vue'
 import QRCode from 'qrcode'
 import { startRegistration } from '@simplewebauthn/browser'
@@ -16,7 +17,7 @@ import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/typ
 import { api } from '@/services/api'
 import { toast } from 'vue-sonner'
 import { apiErrorMessage } from '@/lib/util'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, WrongPasswordError } from '@/stores/auth'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiSheet from '@/components/ui/UiSheet.vue'
 import PasswordConfirmSheet from '@/components/PasswordConfirmSheet.vue'
@@ -29,6 +30,8 @@ type PasswordAction =
   | { type: 'disable-totp' }
   | { type: 'remove-passkey'; id: string }
   | { type: 'regenerate-recovery' }
+  | { type: 'create-recovery-key' }
+  | { type: 'remove-recovery-key' }
 
 const methods = ref<MfaMethodsResponse | null>(null)
 
@@ -50,6 +53,16 @@ const passkeySheetOpen = ref(false)
 const passkeyError = ref<string | null>(null)
 const passkeyOptions = ref<PublicKeyCredentialCreationOptionsJSON | null>(null)
 
+/** Shown once right after creation, then cleared: the app never stores it. */
+const recoveryKey = ref('')
+const recoveryKeyReplaced = ref(false)
+const recoveryKeySaved = ref(false)
+/** Two lines of four groups, so the key never breaks mid-group on a phone. */
+const recoveryKeyLines = computed(() => {
+  const groups = recoveryKey.value.split('-')
+  return [groups.slice(0, 4).join('-'), groups.slice(4).join('-')].filter(Boolean)
+})
+
 const passwordAction = ref<PasswordAction | null>(null)
 const passwordLoading = ref(false)
 const passwordError = ref<string | null>(null)
@@ -66,6 +79,17 @@ const recoveryDescription = computed(() => {
 const passkeys = computed(() => methods.value?.passkeys ?? [])
 
 const passwordOpen = computed(() => passwordAction.value !== null)
+
+const authStore = useAuthStore()
+
+const hasRecoveryKey = computed(() => authStore.user?.has_recovery_key === true)
+const recoveryKeyStatus = computed(() => {
+  if (!hasRecoveryKey.value) {
+    return "Not set up: if you forget your password, you'll lose access to your photos."
+  }
+  const createdAt = authStore.user?.recovery_key_created_at
+  return createdAt ? `Saved on ${new Date(createdAt).toLocaleDateString()}` : 'Saved'
+})
 
 /** Wording and tone for the password prompt of each action. */
 const passwordPrompt = computed(() => {
@@ -95,6 +119,22 @@ const passwordPrompt = computed(() => {
         destructive: false,
         description: 'Your current recovery codes will stop working.',
       }
+    case 'create-recovery-key':
+      return hasRecoveryKey.value
+        ? {
+            title: 'Replace recovery key',
+            confirmLabel: 'Replace',
+            destructive: false,
+            description: 'Your current recovery key will stop working.',
+          }
+        : { title: 'Create a recovery key', confirmLabel: 'Create', destructive: false, description: '' }
+    case 'remove-recovery-key':
+      return {
+        title: 'Remove recovery key',
+        confirmLabel: 'Remove',
+        destructive: true,
+        description: "If you forget your password, you'll lose access to your photos.",
+      }
     default:
       return { title: 'Confirm password', confirmLabel: 'Confirm', destructive: false, description: '' }
   }
@@ -115,8 +155,6 @@ async function fetchMethods() {
     toast.error(apiErrorMessage(err, "Couldn't load security settings — try again"))
   }
 }
-
-const authStore = useAuthStore()
 
 async function startTotpSetup(password: string) {
   const { data } = await authStore.withPasswordProof(password, (proof) =>
@@ -258,6 +296,14 @@ function openRegenerateRecovery() {
   passwordAction.value = { type: 'regenerate-recovery' }
 }
 
+function openCreateRecoveryKey() {
+  passwordAction.value = { type: 'create-recovery-key' }
+}
+
+function openRemoveRecoveryKey() {
+  passwordAction.value = { type: 'remove-recovery-key' }
+}
+
 watch(passwordAction, () => {
   passwordError.value = null
 })
@@ -313,11 +359,21 @@ async function onPasswordConfirm(password: string) {
           recoverySheetOpen.value = true
         }
         break
+      case 'create-recovery-key':
+        recoveryKeyReplaced.value = hasRecoveryKey.value
+        recoveryKeySaved.value = false
+        recoveryKey.value = await authStore.createRecoveryKey(password)
+        break
+      case 'remove-recovery-key':
+        await authStore.removeRecoveryKey(password)
+        toast.success('Recovery key removed.')
+        break
     }
     passwordAction.value = null
     await fetchMethods()
   } catch (err: unknown) {
-    const inlineError = currentPasswordError(err)
+    const inlineError =
+      err instanceof WrongPasswordError ? err.message : currentPasswordError(err)
     if (inlineError) {
       passwordError.value = inlineError
     } else {
@@ -354,6 +410,42 @@ function closeRecoverySheet() {
   recoveryCodes.value = []
 }
 
+function copyRecoveryKey() {
+  navigator.clipboard
+    .writeText(recoveryKey.value)
+    .then(() => toast.success('Recovery key copied.'))
+    .catch(() => toast.error("Couldn't copy the recovery key — try again"))
+}
+
+function downloadRecoveryKey() {
+  const text =
+    `Avapeek recovery key\n` +
+    `Account: ${authStore.user?.email ?? ''}\n` +
+    `Created: ${new Date().toLocaleDateString()}\n\n` +
+    `${recoveryKey.value}\n\n` +
+    `If you forget your password, use "Forgot password?" on the sign-in page with this key.\n` +
+    `Anyone with this key and your email can set a new password, so keep it private.\n`
+  const blob = new Blob([text], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'avapeek-recovery-key.txt'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+function closeRecoveryKeySheet() {
+  if (!recoveryKeySaved.value) return
+  recoveryKey.value = ''
+  recoveryKeySaved.value = false
+}
+
+onBeforeUnmount(() => {
+  recoveryKey.value = ''
+})
+
 function lastUsedLabel(value: string | null): string {
   if (!value) return 'Not used yet'
   return `Last used ${new Date(value).toLocaleString()}`
@@ -385,6 +477,31 @@ onMounted(fetchMethods)
         </div>
       </div>
 
+    </div>
+
+    <div class="security__section" data-testid="recovery-key-section">
+      <div class="security__section-header">
+        <div class="security__section-icon">
+          <LifeBuoy :size="20" />
+        </div>
+        <div>
+          <h3 class="security__section-title">Recovery key</h3>
+          <p class="security__section-desc">
+            Lets you set a new password if you forget yours, without losing any photos.
+          </p>
+        </div>
+      </div>
+
+      <p class="security__hint" data-testid="recovery-key-status">{{ recoveryKeyStatus }}</p>
+
+      <div class="security__method-state">
+        <UiButton :variant="hasRecoveryKey ? 'subtle' : 'accent'" @click="openCreateRecoveryKey">
+          {{ hasRecoveryKey ? 'Replace recovery key' : 'Create recovery key' }}
+        </UiButton>
+        <UiButton v-if="hasRecoveryKey" variant="ghost" size="md" @click="openRemoveRecoveryKey">
+          Remove
+        </UiButton>
+      </div>
     </div>
 
     <div class="security__section">
@@ -554,6 +671,46 @@ onMounted(fetchMethods)
           <UiButton variant="accent" @click="closeRecoverySheet">
             <Check :size="18" />
             I've saved them
+          </UiButton>
+        </div>
+      </div>
+    </UiSheet>
+
+    <UiSheet :open="recoveryKey !== ''" title="Save your recovery key">
+      <div class="security__codes" data-testid="recovery-key-sheet">
+        <p class="security__codes-desc">
+          <template v-if="recoveryKeyReplaced">Your old recovery key no longer works. </template>
+          If you forget your password, this key is the only way back in without losing photos.
+          Write it down or save it somewhere safe. It won't be shown again.
+        </p>
+        <p class="security__recovery-key" data-testid="recovery-key-value">
+          <span v-for="line in recoveryKeyLines" :key="line" class="security__recovery-key-line">{{
+            line
+          }}</span>
+        </p>
+        <div class="security__sheet-actions">
+          <UiButton variant="ghost" @click="copyRecoveryKey">
+            <Copy :size="18" />
+            Copy
+          </UiButton>
+          <UiButton variant="subtle" @click="downloadRecoveryKey">
+            <Download :size="18" />
+            Download as text file
+          </UiButton>
+        </div>
+        <label class="security__checkbox">
+          <input v-model="recoveryKeySaved" type="checkbox" data-testid="recovery-key-saved" />
+          <span>I've saved my recovery key somewhere safe</span>
+        </label>
+        <div class="security__sheet-actions">
+          <UiButton
+            variant="accent"
+            :disabled="!recoveryKeySaved"
+            data-testid="recovery-key-done"
+            @click="closeRecoveryKeySheet"
+          >
+            <Check :size="18" />
+            Done
           </UiButton>
         </div>
       </div>
@@ -882,6 +1039,44 @@ onMounted(fetchMethods)
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
   gap: var(--space-3);
+}
+
+.security__recovery-key {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.security__recovery-key-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.security__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+
+.security__checkbox input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
 }
 
 .security__code {
