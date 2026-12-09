@@ -49,6 +49,11 @@ class Child extends Model
         return $this->hasMany(Tag::class);
     }
 
+    public function shareLinks(): HasMany
+    {
+        return $this->hasMany(ShareLink::class);
+    }
+
     public function storageUsage(): HasOne
     {
         return $this->hasOne(StorageUsage::class);

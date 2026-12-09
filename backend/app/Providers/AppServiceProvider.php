@@ -57,6 +57,11 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('tags', fn (Request $request) => Limit::perMinute(30)->by('tags:'.($request->user()?->id ?: $request->ip())));
 
+        RateLimiter::for('share-links', fn (Request $request) => Limit::perMinute(20)->by('share-links:'.($request->user()?->id ?: $request->ip())));
+
+        // Unauthenticated share-link viewer: a page of thumbnails plus one call per opened photo.
+        RateLimiter::for('share-public', fn (Request $request) => Limit::perMinute(60)->by('share-public:'.$request->ip()));
+
         RateLimiter::for('invite', fn (Request $request) => Limit::perHour(10)->by($request->user()?->id ?: $request->ip()));
     }
 }
