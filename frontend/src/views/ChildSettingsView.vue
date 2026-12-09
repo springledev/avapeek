@@ -50,6 +50,7 @@ const sortedMembers = computed(() =>
 const pendingChildInvites = ref<
   Array<{
     id: number
+    child_id: number
     role: string
     relationship: string | null
     token: string
@@ -167,7 +168,7 @@ async function fetchPendingInvites() {
   try {
     const invites = await loadPendingInvites()
     pendingChildInvites.value = invites.filter(
-      (i: { child_name: string }) => i.child_name === child.value?.name,
+      (i: { child_id: number }) => i.child_id === child.value?.id,
     )
   } catch {
     /**/

@@ -1,3 +1,5 @@
+import { buildKeyFragment, recallCreatedKey } from '@/utils/fragmentKey'
+
 export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
@@ -47,9 +49,13 @@ export function firstValidationError(err: unknown): string | null {
   return firstKey ? (errors[firstKey]?.[0] ?? null) : null
 }
 
-/** Build the shareable invite link for a pending invite token. */
+/**
+ * Build the shareable invite link for a pending invite token. The `#k=` fragment (the key to
+ * the child's name) is added when this browser created the invite.
+ */
 export function inviteLinkFromToken(token: string): string {
-  return `${window.location.origin}/invite/${token}`
+  const key = recallCreatedKey(token)
+  return `${window.location.origin}/invite/${token}${key ? buildKeyFragment(key) : ''}`
 }
 
 /** Copy a pending invite's link to the clipboard; returns whether it worked. */

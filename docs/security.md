@@ -101,7 +101,7 @@ The standard IV length is 96 bits (12 bytes). Other lengths are allowed by the s
 | Data | Where |
 | --- | --- |
 | Account email, display name | `users` |
-| Child names, slugs, birth dates, avatar colour | `children` |
+| Child slugs (random, not derived from the name) and avatar colour. Names and birth dates are ciphertext (child DEK) | `children` |
 | Who belongs to which child, their role and relationship label | `child_users` |
 | Which photo belongs to which child, who uploaded it, when (`created_at`) | `photos`, `child_photo` |
 | `taken_at` timestamp of each photo (used for sorting, filters and the server-side month/day match for `GET /api/memories`, interpreted in the viewer's IANA time zone) | `photos.taken_at` |
@@ -109,11 +109,11 @@ The standard IV length is 96 bits (12 bytes). Other lengths are allowed by the s
 | Number and timing of comments, and who wrote them | `comments` |
 | Tag metadata (names are encrypted, see above): which child a tag belongs to, how many tags a child has, which photos share a tag, how many tags a photo has, who created a tag and when, and the ciphertext length (approximate name length). The server can no longer read, list, match or filter on tag names; deduplication, suggestions and search run in the browser | `tags`, `photo_tags` |
 | Push subscriptions (browser push endpoint URL and its two keys, plaintext because the server must call the endpoint) and per-child mute flags, only when push is enabled | `push_subscriptions`, `notification_preferences` |
-| Invite tokens, roles, expiry | `invites` |
+| Invite tokens, roles, expiry. The child name shown on the invite page is ciphertext under a one-off key that only lives in the invite link's `#k=` fragment, which the browser never sends to the server | `invites` |
 | Access patterns: IP addresses and request timing in web server logs | infrastructure |
 | Total storage used | `storage_usage` |
 
-Anyone with the database can therefore tell that a family has N photos taken on certain dates, of certain sizes, and read the child names. Tag names are ciphertext, but the tag structure listed above is visible. They cannot see what the photos show.
+Anyone with the database can therefore tell that a family has N photos taken on certain dates, of certain sizes, and who belongs to them, but not the child names or birth dates. Tag names are ciphertext, but the tag structure listed above is visible. They cannot see what the photos show.
 
 ## Threat model
 

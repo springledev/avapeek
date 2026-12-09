@@ -8,6 +8,8 @@ import { api } from '@/services/api'
 import { apiErrorMessage } from '@/lib/util'
 import { MIN_PASSWORD_LENGTH } from '@/lib/password-rules'
 import type { InvitePreview } from '@/types/child'
+import { forgetKeyFragment, rememberKeyFragment } from '@/utils/fragmentKey'
+import { decryptInviteChildName } from '@/utils/childDetails'
 import UiButton from '@/components/ui/UiButton.vue'
 import AuthCard from '@/components/AuthCard.vue'
 import InsecureContextNotice from '@/components/InsecureContextNotice.vue'
@@ -21,6 +23,8 @@ const invitePreview = ref<InvitePreview | null>(null)
 const invitePreviewError = ref(false)
 const inviteRejectedMessage = ref<string | null>(null)
 const isReady = ref(false)
+/** From the invite link's #k= fragment; null when the key is missing or wrong. */
+const inviteChildName = ref<string | null>(null)
 
 const requestedInviteToken = computed(
   () => (route.query.invite_token as string) || getPendingInviteToken() || undefined,
@@ -55,6 +59,13 @@ onMounted(async () => {
         `/invites/${requestedInviteToken.value}`,
       )
       invitePreview.value = data.data
+      rememberKeyFragment(requestedInviteToken.value, route.hash)
+      inviteChildName.value = await decryptInviteChildName(
+        requestedInviteToken.value,
+        route.hash,
+        data.data.child_name_enc,
+        data.data.iv_child_name,
+      )
     } catch (err) {
       const status = (err as { response?: { status?: number } } | null)?.response?.status
       if (status === 404 || status === 410) {
@@ -80,7 +91,7 @@ const heading = computed(() => (inviteToken.value ? "You're invited" : 'Create y
 
 const subtitle = computed(() =>
   inviteToken.value && invitePreview.value
-    ? `Create an account to see ${invitePreview.value.child_name}'s photos.`
+    ? `Create an account to see ${inviteChildName.value ? `${inviteChildName.value}'s` : 'the'} photos.`
     : 'Join Avapeek and start sharing photos securely',
 )
 
@@ -153,6 +164,7 @@ async function handleSubmit() {
       inviteToken.value,
       staySignedIn.value,
     )
+    if (inviteToken.value) forgetKeyFragment(inviteToken.value)
     if (acceptedChild) {
       await router.push('/welcome')
       return
@@ -192,7 +204,8 @@ async function handleSubmit() {
         <p class="register__subtitle">{{ subtitle }}</p>
       </div>
       <div v-if="inviteToken && invitePreview" class="register__invite">
-        You're joining <strong>{{ invitePreview.child_name }}'s album</strong> as
+        You're joining
+        <strong>{{ inviteChildName ? `${inviteChildName}'s album` : 'an album' }}</strong> as
         {{ inviteRoleWithArticle }}, invited by {{ invitePreview.inviter_name }}.
       </div>
       <div v-if="inviteToken && invitePreviewError" class="register__warning" role="status">

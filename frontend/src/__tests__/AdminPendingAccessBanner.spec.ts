@@ -49,6 +49,10 @@ function child(id: number, role: string): Child {
   return {
     id,
     slug: `c${id}`,
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: `Kid ${id}`,
     birth_date: null,
     avatar_color: null,
@@ -67,7 +71,8 @@ function setup(roles: string[]) {
   useAuthStore().kek = {} as CryptoKey
   useAuthStore().encryptionKeys = roles.map((_, i) => ({
     child_id: i + 1,
-    child_name: `Kid ${i + 1}`,
+    name_enc: null,
+    iv_name: null,
     encrypted_dek: `own-${i + 1}`,
     wrap_type: 'kek',
     key_version: 1,

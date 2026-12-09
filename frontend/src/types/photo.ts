@@ -13,7 +13,6 @@ export interface PhotoTag extends RawPhotoTag {
 
 export interface PhotoChild {
   id: number
-  name: string
   avatar_color: string | null
   encrypted_pek: string
   iv_pek: string

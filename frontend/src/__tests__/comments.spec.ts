@@ -66,7 +66,7 @@ function encoded(text: string): ArrayBuffer {
 }
 
 function makeChild(id: number): PhotoChild {
-  return { id, name: `Kid ${id}`, avatar_color: null, encrypted_pek: 'pek', iv_pek: 'iv' }
+  return { id, avatar_color: null, encrypted_pek: 'pek', iv_pek: 'iv' }
 }
 
 function makePrefetchPhoto(id: number): PrefetchablePhoto {

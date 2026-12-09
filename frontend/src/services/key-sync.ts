@@ -1,7 +1,9 @@
 import { toast } from 'vue-sonner'
 import { api } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
-import { rewrapSharedDEK, unwrapPrivateKey } from '@/crypto/keychain'
+import { rewrapSharedDEK, unwrapDEK, unwrapPrivateKey } from '@/crypto/keychain'
+import { useChildStore } from '@/stores/child'
+import { tryDecryptText } from '@/utils/childDetails'
 import type { EncryptionKey } from '@/types/auth'
 
 let inFlight: Promise<void> | null = null
@@ -55,7 +57,8 @@ async function acceptSharedKeys(): Promise<void> {
       await api.post('/encryption-keys', { child_id: key.child_id, wrapped_dek: wrappedDek })
       key.encrypted_dek = wrappedDek
       key.wrap_type = 'kek'
-      unlocked.push(key.child_name ?? 'a new album')
+      const dek = await unwrapDEK(wrappedDek, kek)
+      unlocked.push((await tryDecryptText(key.name_enc, key.iv_name, dek)) ?? 'a new album')
     } catch (err) {
       console.error(`Failed to unlock shared key for child ${key.child_id}:`, err)
     }
@@ -64,6 +67,7 @@ async function acceptSharedKeys(): Promise<void> {
   authStore.setEncryptionKeys(keys)
 
   if (unlocked.length > 0) {
+    void useChildStore().refreshChildNames()
     toast.success(`You can now see photos of ${unlocked.join(', ')}.`, {
       action: { label: 'Refresh', onClick: () => window.location.reload() },
     })

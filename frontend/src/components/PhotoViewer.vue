@@ -1039,7 +1039,7 @@ onBeforeUnmount(() => {
             v-for="child in props.photo.children"
             :key="child.id"
             :id="child.id"
-            :name="child.name"
+            :name="childStore.childName(child.id)"
             :color-hex="child.avatar_color"
             :size="40"
           />
@@ -1067,11 +1067,11 @@ onBeforeUnmount(() => {
             <li v-for="child in visibleChildren" :key="child.id" class="info-sheet__kid">
               <UiAvatar
                 :id="child.id"
-                :name="child.name"
+                :name="childStore.childName(child.id)"
                 :color-hex="child.avatar_color"
                 :size="40"
               />
-              <span>{{ child.name }}</span>
+              <span>{{ childStore.childName(child.id) }}</span>
             </li>
           </ul>
         </section>

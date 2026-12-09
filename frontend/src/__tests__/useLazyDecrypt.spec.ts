@@ -74,7 +74,14 @@ describe('useLazyDecrypt', () => {
 
     vi.mocked(getPEKForPhoto).mockResolvedValue({} as CryptoKey)
     useAuthStore().setEncryptionKeys([
-      { child_id: 1, child_name: 'Ana', encrypted_dek: 'dek', wrap_type: 'kek', key_version: 1 },
+      {
+        child_id: 1,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'dek',
+        wrap_type: 'kek',
+        key_version: 1,
+      },
     ])
     await flushPromises()
 

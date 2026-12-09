@@ -48,6 +48,10 @@ function makeChild(overrides: Partial<Child> = {}): Child {
   return {
     id: 3,
     slug: 'emma',
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: 'Emma',
     birth_date: null,
     avatar_color: '#fff',
@@ -64,7 +68,7 @@ function makeChild(overrides: Partial<Child> = {}): Child {
 }
 
 function keyFor(child: Child) {
-  return { child_id: child.id, child_name: child.name, encrypted_dek: 'dek', key_version: 1 }
+  return { child_id: child.id, name_enc: null, iv_name: null, encrypted_dek: 'dek', key_version: 1 }
 }
 
 async function mountSetup(options: { children?: Child[]; query?: string } = {}) {

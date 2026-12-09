@@ -202,7 +202,7 @@ async function shareTo(childId: number) {
       if (!wrap) continue
       photo.children = [
         ...photo.children,
-        { id: target.id, name: target.name, avatar_color: target.avatar_color, ...wrap },
+        { id: target.id, avatar_color: target.avatar_color, ...wrap },
       ]
     }
     const sharedMessage = MSG.bulkShared(

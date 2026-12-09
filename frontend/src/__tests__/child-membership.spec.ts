@@ -80,6 +80,10 @@ function makeChild(role: string): Child {
   return {
     id: 7,
     slug: 'emma',
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: 'Emma',
     birth_date: null,
     avatar_color: '#FF6B6B',

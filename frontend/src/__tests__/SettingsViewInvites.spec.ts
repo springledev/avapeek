@@ -36,7 +36,9 @@ async function mountView(role: string) {
       data: [
         {
           id: 9,
-          child_name: 'Emma',
+          child_id: 1,
+          child_name_enc: null,
+          iv_child_name: null,
           role: 'member',
           relationship: null,
           token: 'abc',

@@ -22,19 +22,24 @@ vi.mock('@/lib/auth-storage', () => ({
   setStaySignedIn: vi.fn<(value: boolean) => void>(),
 }))
 
+const sharedDek = vi.hoisted(() => ({ key: null as CryptoKey | null }))
+
 vi.mock('@/crypto/keychain', () => ({
+  unwrapDEK: vi.fn<(wrapped: string, kek: CryptoKey) => Promise<CryptoKey>>(
+    async () => sharedDek.key!,
+  ),
   unwrapPrivateKey: vi.fn<(wrapped: string, kek: CryptoKey) => Promise<CryptoKey>>(
     async () => ({ type: 'private' }) as unknown as CryptoKey,
   ),
-  rewrapSharedDEK: vi.fn<(shared: string, privateKey: CryptoKey, kek: CryptoKey) => Promise<string>>(
-    async (shared: string) => `kek(${shared})`,
-  ),
+  rewrapSharedDEK: vi.fn<
+    (shared: string, privateKey: CryptoKey, kek: CryptoKey) => Promise<string>
+  >(async (shared: string) => `kek(${shared})`),
   importPublicKey: vi.fn<(jwk: string) => Promise<CryptoKey>>(
     async () => ({ type: 'public' }) as unknown as CryptoKey,
   ),
-  rewrapDEKForPublicKey: vi.fn<(wrapped: string, kek: CryptoKey, publicKey: CryptoKey) => Promise<string>>(
-    async (wrapped: string) => `rsa(${wrapped})`,
-  ),
+  rewrapDEKForPublicKey: vi.fn<
+    (wrapped: string, kek: CryptoKey, publicKey: CryptoKey) => Promise<string>
+  >(async (wrapped: string) => `rsa(${wrapped})`),
 }))
 
 vi.mock('@/lib/cache/decrypted-cache', () => ({
@@ -52,6 +57,7 @@ import { useAuthStore } from '@/stores/auth'
 import { syncEncryptionKeys } from '@/services/key-sync'
 import { invalidatePendingGrants } from '@/services/pending-grants'
 import { importPublicKey, rewrapDEKForPublicKey } from '@/crypto/keychain'
+import { encryptString } from '@/crypto/encrypt'
 import type { EncryptionKey } from '@/types/auth'
 
 function ok<T>(data: T): AxiosResponse<T> {
@@ -100,9 +106,28 @@ describe('syncEncryptionKeys', () => {
 
   it('re-wraps keys shared with this user and uploads them', async () => {
     const store = signIn()
+    sharedDek.key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, [
+      'encrypt',
+      'decrypt',
+    ])
+    const sealedName = await encryptString('Ivy', sharedDek.key)
     respondWith([
-      { child_id: 1, child_name: 'Wren', encrypted_dek: 'own', wrap_type: 'kek', key_version: 1 },
-      { child_id: 2, child_name: 'Ivy', encrypted_dek: 'shared', wrap_type: 'public_key', key_version: 1 },
+      {
+        child_id: 1,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: 'own',
+        wrap_type: 'kek',
+        key_version: 1,
+      },
+      {
+        child_id: 2,
+        name_enc: sealedName.encrypted,
+        iv_name: sealedName.iv,
+        encrypted_dek: 'shared',
+        wrap_type: 'public_key',
+        key_version: 1,
+      },
     ])
 
     await syncEncryptionKeys()
@@ -115,18 +140,29 @@ describe('syncEncryptionKeys', () => {
       encrypted_dek: 'kek(shared)',
       wrap_type: 'kek',
     })
-    expect(toast.success).toHaveBeenCalledWith(
-      'You can now see photos of Ivy.',
-      expect.anything(),
-    )
+    expect(toast.success).toHaveBeenCalledWith('You can now see photos of Ivy.', expect.anything())
   })
 
   it('shares nothing with a new member while still re-wrapping own shared keys', async () => {
     const store = signIn()
     respondWith(
       [
-        { child_id: 1, child_name: 'Wren', encrypted_dek: 'own', wrap_type: 'kek', key_version: 1 },
-        { child_id: 2, child_name: 'Ivy', encrypted_dek: 'shared', wrap_type: 'public_key', key_version: 1 },
+        {
+          child_id: 1,
+          name_enc: null,
+          iv_name: null,
+          encrypted_dek: 'own',
+          wrap_type: 'kek',
+          key_version: 1,
+        },
+        {
+          child_id: 2,
+          name_enc: null,
+          iv_name: null,
+          encrypted_dek: 'shared',
+          wrap_type: 'public_key',
+          key_version: 1,
+        },
       ],
       [{ child_id: 1, user_id: 9, display_name: 'Ben', public_key: 'member-jwk' }],
     )
@@ -138,7 +174,10 @@ describe('syncEncryptionKeys', () => {
       child_id: 2,
       wrapped_dek: 'kek(shared)',
     })
-    expect(api.post).not.toHaveBeenCalledWith('/encryption-keys/wrap-for-invitee', expect.anything())
+    expect(api.post).not.toHaveBeenCalledWith(
+      '/encryption-keys/wrap-for-invitee',
+      expect.anything(),
+    )
     expect(rewrapDEKForPublicKey).not.toHaveBeenCalled()
     expect(importPublicKey).not.toHaveBeenCalled()
     expect(store.encryptionKeys.find((key) => key.child_id === 2)?.wrap_type).toBe('kek')
@@ -158,6 +197,8 @@ describe('syncEncryptionKeys', () => {
 
     await Promise.all([syncEncryptionKeys(), syncEncryptionKeys()])
 
-    expect(vi.mocked(api.get).mock.calls.filter(([url]) => url === '/encryption-keys')).toHaveLength(1)
+    expect(
+      vi.mocked(api.get).mock.calls.filter(([url]) => url === '/encryption-keys'),
+    ).toHaveLength(1)
   })
 })
