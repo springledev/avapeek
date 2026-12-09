@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountRecoveryController;
 use App\Http\Controllers\Api\AlbumImportController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChildController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\Api\ChildMembershipController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\EncryptionKeysController;
 use App\Http\Controllers\Api\InviteController;
+use App\Http\Controllers\Api\MemberResetLinkController;
 use App\Http\Controllers\Api\MemoryController;
 use App\Http\Controllers\Api\MfaController;
 use App\Http\Controllers\Api\PhotoBulkController;
@@ -25,6 +27,14 @@ Route::post('/auth/register', [AuthController::class, 'register'])->middleware('
 Route::post('/auth/prelogin', [AuthController::class, 'prelogin'])->middleware('throttle:prelogin');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth');
 Route::get('/auth/registration-mode', [AuthController::class, 'registrationMode']);
+
+// Password recovery (no auth required): recovery key, or an admin reset link
+Route::middleware('throttle:account-recovery')->group(function () {
+    Route::post('/auth/recovery/start', [AccountRecoveryController::class, 'start']);
+    Route::post('/auth/recovery/complete', [AccountRecoveryController::class, 'complete']);
+    Route::post('/auth/password-reset/preview', [AccountRecoveryController::class, 'previewReset']);
+    Route::post('/auth/password-reset/complete', [AccountRecoveryController::class, 'completeReset']);
+});
 
 // MFA challenge routes (no auth required, bound to mfa_token)
 Route::post('/auth/mfa/challenge', [MfaController::class, 'challenge'])->middleware('throttle:mfa');
@@ -91,6 +101,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::put('/user/profile', [AuthController::class, 'updateProfile']);
     Route::put('/user/password', [AuthController::class, 'changePassword'])->middleware('throttle:password-confirm');
     Route::put('/user/keypair', [AuthController::class, 'setKeyPair'])->middleware('throttle:password-confirm');
+    Route::put('/user/recovery-key', [AuthController::class, 'setRecoveryKey'])->middleware('throttle:password-confirm');
+    Route::delete('/user/recovery-key', [AuthController::class, 'removeRecoveryKey'])->middleware('throttle:password-confirm');
     Route::put('/user/seen', [PhotoController::class, 'markSeen']);
 
     // Unified photo feed (across all children)
@@ -170,6 +182,12 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
                 ->whereUuid('uuid');
 
             Route::patch('/children/{child}/members/{user}', [ChildMembershipController::class, 'updateRole']);
+
+            // Password reset links for members (album owners are reset with the artisan command)
+            Route::middleware('throttle:reset-links')->group(function () {
+                Route::post('/children/{child}/members/{user}/password-reset', [MemberResetLinkController::class, 'store'])->whereNumber('user');
+                Route::delete('/children/{child}/members/{user}/password-reset', [MemberResetLinkController::class, 'destroy'])->whereNumber('user');
+            });
             Route::post('/children/{child}/transfer-ownership', [ChildMembershipController::class, 'transferOwnership'])
                 ->middleware('throttle:password-confirm');
         });
@@ -188,6 +206,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     // Encryption Keys
     Route::get('/encryption-keys', [EncryptionKeysController::class, 'index']);
     Route::post('/encryption-keys', [EncryptionKeysController::class, 'store']);
+    Route::put('/encryption-keys/recovery-copies', [EncryptionKeysController::class, 'storeRecoveryCopies']);
     Route::get('/encryption-keys/pending-grants', [EncryptionKeysController::class, 'pendingGrants']);
     Route::post('/encryption-keys/wrap-for-invitee', [EncryptionKeysController::class, 'wrapForInvitee']);
 });

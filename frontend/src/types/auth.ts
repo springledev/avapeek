@@ -9,6 +9,10 @@ export interface User {
   public_key: string
   /** RSA private key wrapped with the KEK; null for accounts created before it was stored. */
   encrypted_private_key?: string | null
+  /** Whether a recovery key is set up (see `createRecoveryKey`). */
+  has_recovery_key?: boolean
+  /** When the current recovery key was created (ISO), or null. */
+  recovery_key_created_at?: string | null
 }
 
 /**
@@ -36,6 +40,11 @@ export interface EncryptionKey {
   encrypted_dek: string
   wrap_type?: KeyWrapType
   key_version: number
+  /**
+   * Whether the server holds a copy of this DEK wrapped with the user's own public key,
+   * which a recovery key can open. Undefined in caches from before recovery keys existed.
+   */
+  has_recovery_copy?: boolean
 }
 
 /**

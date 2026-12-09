@@ -287,3 +287,88 @@ describe('ChildSettingsView pending invite link', () => {
     expect(toast.error).toHaveBeenCalledWith("Couldn't copy the link — try again")
   })
 })
+
+describe('ChildSettingsView password reset links', () => {
+  const TOKEN = 'b'.repeat(64)
+  const EXPIRES = '2099-01-02T03:04:00Z'
+
+  beforeEach(() => {
+    vi.mocked(toast.success).mockReset()
+    vi.mocked(toast.error).mockReset()
+    vi.mocked(api.post).mockReset()
+    vi.mocked(api.delete).mockReset()
+    members = [member(2, 'Ada', false)]
+    grants = []
+  })
+
+  async function openMember(wrapper: Awaited<ReturnType<typeof mountView>>, name: string) {
+    const row = wrapper.findAll('.child-settings__member').find((r) => r.text().includes(name))!
+    await row.trigger('click')
+  }
+
+  it('lets the owner create a link after a warning and shows it once', async () => {
+    vi.mocked(api.post).mockResolvedValue(ok({ data: { token: TOKEN, expires_at: EXPIRES } }))
+    const wrapper = await mountView('owner')
+
+    await openMember(wrapper, 'Ada')
+    await wrapper.find('[data-testid="create-reset-link"]').trigger('click')
+    expect(api.post).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="reset-link-confirm"]').text()).toContain(
+      'Only do this if Ada asked you to.',
+    )
+
+    await wrapper.find('[data-testid="confirm-reset-link"]').trigger('click')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledWith('/children/7/members/2/password-reset')
+    const sheet = wrapper.find('[data-testid="reset-link-sheet"]')
+    expect(sheet.find('[data-testid="reset-link-url"]').text()).toBe(
+      `${window.location.origin}/reset-password#t=${TOKEN}`,
+    )
+    expect(sheet.text()).toContain('Send this to Ada yourself, through a channel you trust')
+    expect(wrapper.find('[data-testid="reset-link-active"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="reset-link-done"]').trigger('click')
+    expect(wrapper.html()).not.toContain(TOKEN)
+  })
+
+  it('does not offer reset links to admins', async () => {
+    const wrapper = await mountView('admin')
+
+    await openMember(wrapper, 'Ada')
+
+    expect(wrapper.find('[data-testid="create-reset-link"]').exists()).toBe(false)
+  })
+
+  it('shows an active link and cancels it', async () => {
+    members = [{ ...member(2, 'Ada', false), reset_link_expires_at: EXPIRES }]
+    vi.mocked(api.delete).mockResolvedValue(ok({}))
+    const wrapper = await mountView('owner')
+
+    expect(wrapper.find('[data-testid="reset-link-active"]').text()).toContain(
+      'Reset link active until',
+    )
+    await openMember(wrapper, 'Ada')
+    await wrapper.find('[data-testid="cancel-reset-link"]').trigger('click')
+    await flushPromises()
+
+    expect(api.delete).toHaveBeenCalledWith('/children/7/members/2/password-reset')
+    expect(wrapper.find('[data-testid="reset-link-active"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cancel-reset-link"]').exists()).toBe(false)
+  })
+
+  it('shows the server reason when a link is refused', async () => {
+    vi.mocked(api.post).mockRejectedValue({
+      response: { status: 422, data: { message: "Album owners can't be reset from here." } },
+    })
+    const wrapper = await mountView('owner')
+
+    await openMember(wrapper, 'Ada')
+    await wrapper.find('[data-testid="create-reset-link"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-reset-link"]').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith("Album owners can't be reset from here.")
+    expect(wrapper.find('[data-testid="reset-link-sheet"]').exists()).toBe(false)
+  })
+})

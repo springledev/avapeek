@@ -87,6 +87,7 @@ async function mountLoginView(path = '/login', beforeMount?: () => void) {
       { path: '/login', name: 'login', component: LoginView },
       { path: '/', name: 'home', component: { template: '<div>home</div>' } },
       { path: '/register', name: 'register', component: { template: '<div>register</div>' } },
+      { path: '/reset-password', component: { template: '<div>reset</div>' } },
     ],
   })
 
@@ -331,5 +332,20 @@ describe('LoginView', () => {
     } finally {
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
     }
+  })
+
+  it('links to password recovery', async () => {
+    const { wrapper } = await mountLoginView()
+
+    const link = wrapper.findAll('a').find((a) => a.text().trim() === 'Forgot password?')
+    expect(link?.attributes('href')).toBe('/reset-password')
+  })
+
+  it('confirms a finished reset and mentions albums that could not be recovered', async () => {
+    const { wrapper } = await mountLoginView('/login?reset=recovered&lost=2')
+
+    expect(wrapper.find('[data-testid="reset-notice"]').text()).toBe(
+      "Your new password is set. Sign in with it now. 2 albums couldn't be recovered. A family admin can share them with you again.",
+    )
   })
 })

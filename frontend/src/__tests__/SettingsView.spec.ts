@@ -19,10 +19,19 @@ vi.mock('@/lib/sign-out', () => ({ signOut: vi.fn<() => Promise<void>>() }))
 import pkg from '../../package.json'
 import { api } from '@/services/api'
 import SettingsView from '@/views/SettingsView.vue'
+import { useAuthStore } from '@/stores/auth'
 
-async function mountView() {
+async function mountView(hasRecoveryKey?: boolean) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useAuthStore().user = {
+    id: 1,
+    email: 'ana@example.com',
+    display_name: 'Ana',
+    master_key_salt: 'salt',
+    public_key: 'pub',
+    has_recovery_key: hasRecoveryKey,
+  }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/settings', component: SettingsView }],
@@ -60,5 +69,20 @@ describe('SettingsView', () => {
 
     expect(pkg.version).toMatch(/^\d+\.\d+\.\d+/)
     expect(wrapper.find('[data-testid="settings-version"]').text()).toBe(`Avapeek v${pkg.version}`)
+  })
+
+  it('nudges toward a recovery key only when the account has none', async () => {
+    const without = await mountView(false)
+    const nudge = without.find('[data-testid="recovery-key-nudge"]')
+    expect(nudge.text()).toBe(
+      "Set up a recovery key so a forgotten password doesn't lock you out of your photos",
+    )
+    expect(nudge.attributes('href')).toBe('/settings/security')
+
+    expect((await mountView(true)).find('[data-testid="recovery-key-nudge"]').exists()).toBe(false)
+    // An old cached session doesn't know yet: no nudge until it does.
+    expect((await mountView(undefined)).find('[data-testid="recovery-key-nudge"]').exists()).toBe(
+      false,
+    )
   })
 })

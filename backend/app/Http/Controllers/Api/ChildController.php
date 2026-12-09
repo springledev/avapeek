@@ -7,6 +7,7 @@ use App\Models\Child;
 use App\Models\ChildUser;
 use App\Models\Photo;
 use App\Models\User;
+use App\Services\PasswordResetLinkService;
 use App\Services\QuotaService;
 use App\Services\StorageService;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,7 @@ class ChildController extends Controller
     public function __construct(
         protected QuotaService $quotaService,
         protected StorageService $storageService,
+        protected PasswordResetLinkService $resetLinks,
     ) {}
 
     private const BASE64_PATTERN = '/^[A-Za-z0-9+\/]+={0,2}$/';
@@ -145,7 +147,7 @@ class ChildController extends Controller
         if (in_array($userRole, ['owner', 'admin'], true)) {
             $child->load([
                 'users' => function ($query) {
-                    $query->select('users.id', 'display_name', 'role', 'relationship', 'encrypted_private_key');
+                    $query->select('users.id', 'email', 'display_name', 'role', 'relationship', 'encrypted_private_key');
                 },
             ]);
 
@@ -153,10 +155,14 @@ class ChildController extends Controller
                 $child->encryptionKeys()->pluck('user_id')->map(fn ($id): int => (int) $id)->all()
             );
 
-            $members = $child->users->map(function ($user) use ($keyedUserIds) {
+            $resetLinkExpiries = $userRole === 'owner'
+                ? $this->resetLinks->activeExpiries($child->users->pluck('email')->all())
+                : collect();
+
+            $members = $child->users->map(function ($user) use ($keyedUserIds, $userRole, $resetLinkExpiries) {
                 $hasKey = isset($keyedUserIds[$user->id]);
 
-                return [
+                $member = [
                     'id' => $user->id,
                     'display_name' => $user->display_name,
                     'role' => $user->pivot->role,
@@ -167,6 +173,12 @@ class ChildController extends Controller
                     'has_key' => $hasKey,
                     'awaiting_key' => ! $hasKey && $user->encrypted_private_key !== null,
                 ];
+
+                if ($userRole === 'owner') {
+                    $member['reset_link_expires_at'] = $resetLinkExpiries->get($user->email)?->toISOString();
+                }
+
+                return $member;
             });
         }
 

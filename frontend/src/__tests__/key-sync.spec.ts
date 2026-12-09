@@ -6,6 +6,7 @@ vi.mock('@/services/api', () => ({
   api: {
     get: vi.fn<(url: string) => Promise<unknown>>(),
     post: vi.fn<(url: string, data?: unknown) => Promise<unknown>>(),
+    put: vi.fn<(url: string, data?: unknown) => Promise<unknown>>(),
   },
   default: {
     setAuthToken: vi.fn<(token: string) => void>(),
@@ -56,7 +57,7 @@ import { toast } from 'vue-sonner'
 import { useAuthStore } from '@/stores/auth'
 import { syncEncryptionKeys } from '@/services/key-sync'
 import { invalidatePendingGrants } from '@/services/pending-grants'
-import { importPublicKey, rewrapDEKForPublicKey } from '@/crypto/keychain'
+import { importPublicKey, rewrapDEKForPublicKey, unwrapPrivateKey } from '@/crypto/keychain'
 import { encryptString } from '@/crypto/encrypt'
 import type { EncryptionKey } from '@/types/auth'
 
@@ -96,6 +97,8 @@ describe('syncEncryptionKeys', () => {
     vi.mocked(toast.success).mockReset()
     vi.mocked(rewrapDEKForPublicKey).mockClear()
     vi.mocked(importPublicKey).mockClear()
+    vi.mocked(api.put).mockReset()
+    vi.mocked(api.put).mockResolvedValue(ok({ data: { updated: 1 } }))
   })
 
   it('does nothing without a KEK', async () => {
@@ -200,5 +203,114 @@ describe('syncEncryptionKeys', () => {
     expect(
       vi.mocked(api.get).mock.calls.filter(([url]) => url === '/encryption-keys'),
     ).toHaveLength(1)
+  })
+
+  describe('recovery copies', () => {
+    function ownKey(childId: number, hasRecoveryCopy: boolean | undefined): EncryptionKey {
+      return {
+        child_id: childId,
+        name_enc: null,
+        iv_name: null,
+        encrypted_dek: `own-${childId}`,
+        wrap_type: 'kek',
+        key_version: 1,
+        has_recovery_copy: hasRecoveryCopy,
+      }
+    }
+
+    /** Gives the signed-in user a real key pair, so the own-key check can pass. */
+    async function signInWithKeyPair() {
+      const store = signIn()
+      const keyPair = await crypto.subtle.generateKey(
+        {
+          name: 'RSA-OAEP',
+          modulusLength: 2048,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256',
+        },
+        true,
+        ['wrapKey', 'unwrapKey'],
+      )
+      store.user!.public_key = JSON.stringify(
+        await crypto.subtle.exportKey('jwk', keyPair.publicKey),
+      )
+      vi.mocked(unwrapPrivateKey).mockResolvedValue(keyPair.privateKey)
+      return store
+    }
+
+    it('wraps own keys without a copy with the own public key and sends them in one request', async () => {
+      const store = await signInWithKeyPair()
+      respondWith([ownKey(1, false), ownKey(2, true), ownKey(3, false)])
+
+      await syncEncryptionKeys()
+
+      expect(importPublicKey).toHaveBeenCalledWith(store.user!.public_key)
+      expect(api.put).toHaveBeenCalledTimes(1)
+      expect(api.put).toHaveBeenCalledWith('/encryption-keys/recovery-copies', {
+        keys: [
+          { child_id: 1, key_version: 1, recovery_dek: 'rsa(own-1)' },
+          { child_id: 3, key_version: 1, recovery_dek: 'rsa(own-3)' },
+        ],
+      })
+      expect(store.encryptionKeys.map((key) => key.has_recovery_copy)).toEqual([true, true, true])
+      // Nothing is shared with anyone: no other endpoint is written to.
+      expect(api.post).not.toHaveBeenCalled()
+    })
+
+    it('sends nothing when every key has a copy or the cache predates copies', async () => {
+      await signInWithKeyPair()
+      respondWith([ownKey(1, true), ownKey(2, undefined)])
+
+      await syncEncryptionKeys()
+
+      expect(api.put).not.toHaveBeenCalled()
+      expect(rewrapDEKForPublicKey).not.toHaveBeenCalled()
+    })
+
+    it('makes a copy of a shared key once it is accepted', async () => {
+      await signInWithKeyPair()
+      respondWith([
+        { ...ownKey(2, false), encrypted_dek: 'shared', wrap_type: 'public_key' },
+      ])
+
+      await syncEncryptionKeys()
+
+      expect(api.put).toHaveBeenCalledWith('/encryption-keys/recovery-copies', {
+        keys: [{ child_id: 2, key_version: 1, recovery_dek: 'rsa(kek(shared))' }],
+      })
+    })
+
+    it('refuses to wrap with a public key that is not the user\'s own', async () => {
+      const store = await signInWithKeyPair()
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const stranger = await crypto.subtle.generateKey(
+        {
+          name: 'RSA-OAEP',
+          modulusLength: 2048,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256',
+        },
+        true,
+        ['wrapKey', 'unwrapKey'],
+      )
+      store.user!.public_key = JSON.stringify(
+        await crypto.subtle.exportKey('jwk', stranger.publicKey),
+      )
+      respondWith([ownKey(1, false)])
+
+      await syncEncryptionKeys()
+
+      expect(rewrapDEKForPublicKey).not.toHaveBeenCalled()
+      expect(api.put).not.toHaveBeenCalled()
+    })
+
+    it('never throws when saving copies fails', async () => {
+      await signInWithKeyPair()
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      vi.mocked(api.put).mockRejectedValue(new Error('offline'))
+      respondWith([ownKey(1, false)])
+
+      await expect(syncEncryptionKeys()).resolves.toBeUndefined()
+    })
   })
 })

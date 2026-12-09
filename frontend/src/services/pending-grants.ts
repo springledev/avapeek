@@ -7,6 +7,8 @@ export interface PendingGrant {
   user_id: number
   display_name: string
   public_key: string
+  /** Set when this member reset their password with an admin link: their keys are new. */
+  keys_reset_at?: string | null
 }
 
 /** How long a fetched list is reused; admins are re-checked on a 60s timer anyway. */

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
+import { TriangleAlert } from '@lucide/vue'
 import { useChildStore } from '@/stores/child'
 import { useAuthStore } from '@/stores/auth'
 import { usePendingGrants, type PendingGrant } from '@/composables/usePendingGrants'
@@ -34,6 +35,11 @@ const message = computed(() => {
 })
 
 const grantKey = (grant: PendingGrant) => `${grant.child_id}:${grant.user_id}`
+
+function resetWarning(grant: PendingGrant): string {
+  const date = new Date(grant.keys_reset_at!).toLocaleDateString()
+  return `${grant.display_name} reset their password on ${date}. Their new keys came from the server, so only approve if you've confirmed with them directly (in person or by phone) that they did this.`
+}
 
 function albumName(grant: PendingGrant): string {
   return childStore.children.find((c) => c.id === grant.child_id)?.name ?? 'this album'
@@ -108,9 +114,20 @@ watch([administersAlbum, () => authStore.kek], start)
         class="pending-access__item"
         data-testid="pending-access-item"
       >
-        <p class="pending-access__who">
-          <strong>{{ grant.display_name }}</strong> wants to see photos of {{ albumName(grant) }}
-        </p>
+        <div class="pending-access__info">
+          <p class="pending-access__who">
+            <strong>{{ grant.display_name }}</strong> wants to see photos of {{ albumName(grant) }}
+          </p>
+          <p
+            v-if="grant.keys_reset_at"
+            class="pending-access__warning"
+            role="note"
+            data-testid="pending-access-reset-warning"
+          >
+            <TriangleAlert :size="16" aria-hidden="true" />
+            <span>{{ resetWarning(grant) }}</span>
+          </p>
+        </div>
         <div class="pending-access__actions">
           <UiButton
             variant="accent"
@@ -175,6 +192,34 @@ watch([administersAlbum, () => authStore.kek], start)
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
+}
+
+.pending-access__info {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.pending-access__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+
+.pending-access__warning svg {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+  color: var(--color-danger);
 }
 
 .pending-access__who {

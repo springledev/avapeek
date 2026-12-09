@@ -341,11 +341,12 @@ describe('RegisterView', () => {
     expect(wrapper.find('.register__strength-text').text()).toBe('Fair')
   })
 
-  it('warns that a forgotten password cannot be recovered', async () => {
+  it('points to a recovery key because the server cannot reset the password', async () => {
     vi.mocked(api.get).mockResolvedValue(ok({ data: { mode: 'open' } }))
     const { wrapper } = await mountRegisterView('/register')
 
-    expect(wrapper.text()).toContain("We can't see it or reset it")
+    expect(wrapper.text()).toContain("We can't see it")
+    expect(wrapper.text()).toContain('recovery key')
   })
 
   it('tells the user they need HTTPS on an insecure origin', async () => {

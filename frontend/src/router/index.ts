@@ -23,6 +23,12 @@ const router = createRouter({
       meta: { requiresGuest: true },
     },
     {
+      // Works signed in or out: the page notes it and a finished reset signs out.
+      path: '/reset-password',
+      name: 'reset-password',
+      component: () => import('@/views/ResetPasswordView.vue'),
+    },
+    {
       path: '/feed',
       name: 'feed',
       component: () => import('@/views/FeedView.vue'),
