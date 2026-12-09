@@ -18,6 +18,19 @@ export interface ExportSink {
   open(filename: string): Promise<SinkFile>
 }
 
+/** What the save dialog offers and the type a non-streaming download gets. */
+export interface ExportFileType {
+  description: string
+  mime: string
+  extension: string
+}
+
+export const ZIP_FILE_TYPE: ExportFileType = {
+  description: 'Zip archive',
+  mime: 'application/zip',
+  extension: '.zip',
+}
+
 interface WritableHandle {
   createWritable(): Promise<FileSystemWritableFileStream>
   remove?: () => Promise<void>
@@ -49,13 +62,13 @@ export function saveBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function createStreamingSink(picker: SaveFilePicker): ExportSink {
+function createStreamingSink(picker: SaveFilePicker, fileType: ExportFileType): ExportSink {
   return {
     streaming: true,
     async open(filename) {
       const handle = await picker({
         suggestedName: filename,
-        types: [{ description: 'Zip archive', accept: { 'application/zip': ['.zip'] } }],
+        types: [{ description: fileType.description, accept: { [fileType.mime]: [fileType.extension] } }],
       })
       return {
         async write(stream, signal) {
@@ -79,7 +92,7 @@ function createStreamingSink(picker: SaveFilePicker): ExportSink {
   }
 }
 
-function createBlobSink(): ExportSink {
+function createBlobSink(fileType: ExportFileType): ExportSink {
   return {
     streaming: false,
     async open(filename) {
@@ -87,7 +100,7 @@ function createBlobSink(): ExportSink {
         async write(stream, signal) {
           const blob = await new Response(stream).blob()
           signal.throwIfAborted()
-          saveBlob(new Blob([blob], { type: 'application/zip' }), filename)
+          saveBlob(new Blob([blob], { type: fileType.mime }), filename)
         },
         async discard() {},
       }
@@ -95,7 +108,7 @@ function createBlobSink(): ExportSink {
   }
 }
 
-export function createExportSink(): ExportSink {
+export function createExportSink(fileType: ExportFileType = ZIP_FILE_TYPE): ExportSink {
   const picker = getSaveFilePicker()
-  return picker ? createStreamingSink(picker) : createBlobSink()
+  return picker ? createStreamingSink(picker, fileType) : createBlobSink(fileType)
 }

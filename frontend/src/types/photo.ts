@@ -59,6 +59,9 @@ export interface PhotoComment {
   author_name: string
   body_encrypted: string
   iv_body: string
+  /** Comments from an album archive import: the original author's name under the child DEK. */
+  original_author_enc?: string | null
+  iv_original_author?: string | null
   created_at: string
 }
 

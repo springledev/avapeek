@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { toRaw } from 'vue'
 import type { AxiosResponse } from 'axios'
 
 vi.mock('@/services/api', () => ({
@@ -27,6 +28,8 @@ import { api } from '@/services/api'
 import { encryptString, decryptBlob } from '@/crypto/encrypt'
 import { getPEKForPhoto } from '@/services/storage'
 import { useCommentsStore, MAX_COMMENT_LENGTH, type PrefetchablePhoto } from '@/stores/comments'
+import { useChildStore } from '@/stores/child'
+import type { Child } from '@/types/child'
 import type { CommentListResponse, PhotoChild, PhotoComment } from '@/types/photo'
 
 const pek = {} as CryptoKey
@@ -100,6 +103,40 @@ describe('comments store', () => {
     expect(posted?.id).toBe(42)
     expect(posted?.text).toBe('First!')
     expect(store.getCommentCount(5)).toBe(1)
+  })
+
+  it('labels an imported comment with its original author, decrypted with the album key', async () => {
+    const childStore = useChildStore()
+    const albumKey = { album: 2 } as unknown as CryptoKey
+    childStore.children = [{ id: 1 }, { id: 2 }] as unknown as Child[]
+    childStore.setDEK(1, { album: 1 } as unknown as CryptoKey)
+    childStore.setDEK(2, albumKey)
+    vi.mocked(api.get).mockResolvedValue(
+      ok(
+        makeListResponse([
+          makePhotoComment({ id: 1, author_name: 'Importer', original_author_enc: btoa('grandma'), iv_original_author: HEX_IV }),
+          makePhotoComment({ id: 2, author_name: 'Importer', original_author_enc: btoa('lost'), iv_original_author: HEX_IV }),
+        ]),
+      ),
+    )
+    vi.mocked(decryptBlob).mockImplementation(async (buffer, key) => {
+      const text = new TextDecoder().decode(buffer)
+      if (text === 'grandma') {
+        // The store keeps keys in a reactive map; real CryptoKeys are never proxied.
+        if (toRaw(key) !== albumKey) throw new DOMException('wrong key', 'OperationError')
+        return encoded("Ava's grandma")
+      }
+      if (text === 'lost') throw new DOMException('wrong key', 'OperationError')
+      return encoded('Hello')
+    })
+
+    const store = useCommentsStore()
+    await store.fetchComments(5, pek)
+
+    expect(store.commentsFor(5).map((c) => c.author_name)).toEqual([
+      "Ava's grandma (imported)",
+      'Someone (imported)',
+    ])
   })
 
   it('decrypts fetched comments with the PEK (round trip)', async () => {
