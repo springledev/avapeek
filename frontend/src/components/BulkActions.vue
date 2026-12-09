@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Download, Tag, Share2, Trash2, X } from '@lucide/vue'
+import { Download, Link, Tag, Share2, Trash2, X } from '@lucide/vue'
 import UiSheet from '@/components/ui/UiSheet.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiProgressOverlay from '@/components/ui/UiProgressOverlay.vue'
 import TagChip from '@/components/TagChip.vue'
+import ShareLinkSheet from '@/components/share/ShareLinkSheet.vue'
 import { useChildStore } from '@/stores/child'
 import { useTagsStore } from '@/stores/tags'
 import {
@@ -40,7 +41,7 @@ const count = computed(() => props.photos.length)
 /** Removal is offered when at least one selected photo can be removed by the viewer. */
 const canRemove = computed(() => props.photos.some((p) => p.can_delete === true))
 
-type Sheet = 'remove' | 'tags' | 'share' | null
+type Sheet = 'remove' | 'tags' | 'share' | 'link' | null
 const sheet = ref<Sheet>(null)
 
 const progress = ref({ active: false, current: 0, total: 0, label: '' })
@@ -265,6 +266,17 @@ watch(count, (n) => {
       <span class="bar__label">{{ MSG.bulkShare }}</span>
     </button>
     <button
+      v-if="childStore.canUploadAnywhere"
+      type="button"
+      class="bar__btn u-focus-ring"
+      :disabled="busy"
+      data-test="bulk-link"
+      @click="sheet = 'link'"
+    >
+      <Link :size="20" aria-hidden="true" />
+      <span class="bar__label">{{ MSG.shareLinkAction }}</span>
+    </button>
+    <button
       v-if="canRemove"
       type="button"
       class="bar__btn bar__btn--danger u-focus-ring"
@@ -339,6 +351,8 @@ watch(count, (n) => {
       </li>
     </ul>
   </UiSheet>
+
+  <ShareLinkSheet v-if="sheet === 'link'" open :photos="photos" @close="sheet = null" />
 
   <UiProgressOverlay
     :active="busy"

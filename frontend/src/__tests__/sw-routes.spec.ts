@@ -58,3 +58,10 @@ describe('service worker routes', () => {
     expect(a.startsWith('avapeek-precache-')).toBe(true)
   })
 })
+
+describe('share links', () => {
+  it('serves the app shell for public share pages but never for the public share API', () => {
+    expect(shouldServeShell({ mode: 'navigate', method: 'GET' }, '/s/abcdef')).toBe(true)
+    expect(shouldServeShell({ mode: 'navigate', method: 'GET' }, '/api/public/shares/abcdef')).toBe(false)
+  })
+})

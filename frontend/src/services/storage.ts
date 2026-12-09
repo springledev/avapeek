@@ -31,7 +31,8 @@ export async function getPEKForPhoto(children: PhotoChild[]): Promise<CryptoKey 
   return null
 }
 
-async function decryptedToBlob(decrypted: ArrayBuffer, mimeType: string): Promise<Blob> {
+/** Decrypted original bytes as a displayable blob (HEIC/HEIF is converted to WebP). */
+export async function decryptedToBlob(decrypted: ArrayBuffer, mimeType: string): Promise<Blob> {
   if (mimeType === 'image/heic' || mimeType === 'image/heif') {
     const bitmap = await decodeHeicBuffer(decrypted)
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
