@@ -133,7 +133,7 @@ async function changePassword() {
         >
           <p class="profile__hint">
             Your photos stay readable — their keys are re-locked with your new password on this
-            device. Other devices will be signed out. We can't reset a forgotten password.
+            device. Other devices will be signed out. Forgot it? Only your recovery key keeps everything.
           </p>
           <div class="profile__field">
             <label class="profile__label" for="current-password">Current password</label>

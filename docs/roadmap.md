@@ -20,7 +20,8 @@ Bug reports go through GitHub issues. Security issues go through [SECURITY.md](.
 - **Some metadata is plaintext.** Photo dates, sizes, MIME types, membership and comment timing are visible to whoever holds the database.
 - **Login throttle is per client IP.** Devices sharing an address (a home network) share the limit, and there is no per-account lockout for the password step, only for MFA codes. Behind a proxy or tunnel it is per proxy until you set [`UPSTREAM_TRUSTED_PROXIES`](configuration.md#client-ip).
 - **Password strength is checked in the browser only,** because the server never sees the password.
-- **No password recovery and no audit log.** A forgotten password means unreadable data.
+- **Password recovery depends on a recovery key.** Without one, a reset link gives new keys and albums nobody else can open are lost. There is no audit log.
+- **Only owners and admins can share an album again after a reset.** If a reset member's albums have no other owner or admin, they need the recovery key.
 - **Exports and cached images are plaintext on the device.** Exported files, the decrypted image cache and the share inbox are not encrypted at rest by Avapeek.
 - **A shared-photo wrap is trusted from the client.** A member could submit an invalid wrap when sharing to another child, making that photo undecryptable there.
 - **Not independently audited.**

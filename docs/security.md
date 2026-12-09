@@ -13,6 +13,14 @@ password + master_key_salt
       KEK (AES-256-GCM key, in the browser only)
         |-- wraps --> user RSA-OAEP private key   (stored as users.encrypted_private_key)
         |-- wraps --> child DEK (one per child)   (encryption_keys.encrypted_dek, wrap_type "kek")
+
+recovery key (160 random bits, shown once, never sent)
+        |  HKDF-SHA256
+        |-- wrapping key --> wraps user private key   (users.recovery_wrapped_private_key)
+        |-- verifier ------> bcrypt-hashed by server  (users.recovery_verifier_hash)
+
+user RSA public key
+        |-- wraps --> child DEK (recovery copy)   (encryption_keys.recovery_dek)
                          |-- wraps --> photo PEK  (child_photo.encrypted_pek + iv_pek)
                                           |-- encrypts --> original photo      (AES-256-GCM)
                                           |-- encrypts --> thumbnail
@@ -29,7 +37,10 @@ password + master_key_salt
 - **Wrap format.** Every AES-GCM key wrap (private key, DEK, PEK) uses a fresh random 12-byte IV per wrap. KEK-wrapped private keys and DEKs are stored as `base64(iv || ciphertext)`; a wrapped DEK is 60 bytes (12-byte IV + 32-byte key + 16-byte tag). Older fixed-IV (48-byte) DEK wraps are not accepted. PEKs are stored as ciphertext with a separate `iv_pek` column.
 - Content (photo bytes, thumbnail, LQIP, EXIF JSON, comment text) is encrypted with AES-GCM using the PEK and a fresh random IV per object, stored alongside as `iv_*` columns.
 
-Password change re-wraps the private key and every DEK under the new KEK in the browser; the DEKs and PEKs themselves do not change, so photos stay readable.
+Password change re-wraps the private key and every DEK under the new KEK in the browser; the DEKs and PEKs themselves do not change, so photos stay readable. Recovery copies and the recovery key do not depend on the password, so a password change leaves them as they are.
+
+- **Recovery key** (`frontend/src/crypto/recovery.ts`). 20 random bytes, shown once as 32 Crockford base32 characters (`XXXX-XXXX-…`) and never sent. HKDF-SHA256 derives two independent values from it: an AES-256-GCM wrapping key that wraps the user's private key (`users.recovery_wrapped_private_key`, same format as the KEK wrap), and a 64-hex verifier the server stores as a bcrypt hash (`users.recovery_verifier_hash`). Creating or replacing it requires the password. The input is high-entropy, so no slow KDF is needed.
+- **Recovery copies.** The browser also keeps each child DEK wrapped with the user's own RSA public key (`encryption_keys.recovery_dek`). It adds missing copies after sign-in; the server only fills empty copies and never overwrites one. Before wrapping, the browser checks that the public key the server gives it matches the user's own private key.
 
 ## Login protocol
 
@@ -149,11 +160,18 @@ Does **not** protect against:
 - **Album archives (`.avapeek`) are only as strong as their passphrase.** "Move / back up album" (child settings) writes a store-only zip of ciphertext: the stored original and thumbnail bytes verbatim, the encrypted metadata and child-DEK-wrapped PEKs unchanged, comment bodies as PEK ciphertext and each comment author's display name sealed with the child DEK. Nothing is decrypted. The child DEK is in the file wrapped with a KEK derived from a passphrase of at least 12 characters (PBKDF2-SHA256, 600,000 iterations, fresh 32-byte salt), so anyone holding the file can attempt offline guesses; a lost passphrase cannot be recovered. Upload metadata stays visible in the file as it is to the server (sizes, MIME types, `taken_at`, upload times, tag/comment counts). Members are not included. Any member holding the key can make an archive, as with the plaintext export. Import (`POST /api/imports` and `/api/imports/{child}/…`) creates a new album owned by the importer, stores the DEK re-wrapped with the importer's KEK, and accepts ciphertext-shaped fields only; photos go through the normal quota-checked upload path, keyed by an archive ref so a re-run resumes instead of duplicating. Only the owner can write to an imported album through these endpoints, and only into an album created by an import. Imported photos and comments keep their original timestamps and send no push notifications.
 - The original filename is stored encrypted with the photo key (`photos.name_encrypted` + `iv_name`); photos uploaded before this field existed have none and get a generated name on download. The proxy upload sends the file under a neutral part name, so the real name is not visible in the multipart body.
 - **Sharing to another kid trusts the client's wrap.** The browser re-wraps the photo key under the target kid's key (`rewrapPEK`); the key is only ever in memory for that step and the server receives just the new wrap. The server checks the wrap's shape (base64, 48 and 12 bytes) but cannot check that it decrypts, so a member could submit a garbage wrap and make that photo undecryptable for the target kid's other members. This matches how uploads already trust client wraps. It is limited by: only members of the target kid can do it, the user must be able to view the photo, and an existing link is never overwritten (so a wrap that already works cannot be replaced).
-- No audit log, no admin recovery of any kind.
+- No audit log.
+- **A reset link is a bearer credential for the account.** Whoever holds it can set the account's password until it is used, expires (24 hours) or is cancelled. Album owners create them in the app, so an owner who abuses one can take over a member's account (not another owner's). They cannot read that member's other albums: those keys are deleted, and other album admins see a warning before sharing again. MFA still applies when signing in afterwards.
+- **A recovery key is as powerful as the password.** Anyone holding it, together with the account's email, can set a new password. It does not get past MFA.
 
 ## Password loss
 
-There is **no password reset** and no recovery key. Because the password derives the KEK that unwraps your keys, a forgotten password means your wrapped private key and DEKs can never be opened and your photos are unrecoverable by you or the operator. Another member of the family who still has access can invite you again with a new account to regain access to the same children; photos they can see, you can see. If every member loses their password, the data is gone.
+The password derives the KEK that unwraps your keys, so the server cannot reset it the usual way. There are two ways back in:
+
+1. **Recovery key (nothing lost).** Create one in Settings → Security and store it offline. "Forgot password?" on the sign-in page takes the email, the recovery key and a new password. The browser derives the verifier and sends it to `POST /api/auth/recovery/start`, which returns the recovery-wrapped private key and the recovery copies, or a 422 that is identical for an unknown email, an account without a key and a wrong key (one bcrypt check always runs). The browser unwraps the private key, re-wraps every DEK and the private key under a KEK from the new password and a fresh salt, and sends everything to `POST /api/auth/recovery/complete`. The server checks that the set of keys matches what is recoverable (409 otherwise, nothing changes), saves it in one transaction and signs out every session. The key pair does not change, so nobody has to share anything again. An album whose recovery copy was not made yet is lost to this account (the screen says how many) and shows up for its admins to share again.
+2. **Reset link (new keys).** An album owner creates one from a member's sheet in kid settings. Owners themselves can only be reset by the server operator: `php artisan avapeek:password-reset {email}` (`--clear-mfa` also removes the account's two-factor methods). The link is `/reset-password#t=<token>`. The token is in the fragment, so it does not reach server logs. The server stores `sha256(token)` and the link expires after 24 hours. A new link replaces the old one, the owner can cancel it, and signing in with the old password removes it. Using it creates a brand new key pair in the browser. Every wrapped DEK of the account is deleted, the recovery key is cleared, `users.keys_reset_at` is set and every session is signed out. The person then appears in the album owners' and admins' pending-access list with a warning that their keys were reset. Admins should confirm with them directly before approving, because the new public key came from the server. Albums nobody else can open are lost.
+
+If you have neither a recovery key nor anyone who can create a link, the data is gone.
 
 Two-factor recovery codes only help you pass the login challenge; they do not recover encryption keys.
 

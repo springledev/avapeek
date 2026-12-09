@@ -10,7 +10,7 @@ Not yet. A hosted version is planned for people who cannot or do not want to sel
 
 ## Can I reset a forgotten password?
 
-No. Your password derives the key that unwraps your encryption keys. There is no reset flow and no recovery key. If you forget it, your account's keys are lost. If another family member still has access to the same children, ask them to invite you again with a new account. See [security.md](security.md#password-loss). You can change your password while logged in (Settings), which re-wraps your keys.
+Yes, if you saved a **recovery key** (Settings → Security): use "Forgot password?" on the sign-in page and you keep every album. Without one, an album owner can create a password reset link for you from kid settings (owners are reset by whoever runs the server, with `php artisan avapeek:password-reset {email}`). A reset link gives you new keys, so family admins have to share each album with you again, and albums only you could open are lost. See [security.md](security.md#password-loss). You can change your password while logged in (Settings), which re-wraps your keys.
 
 ## I lost my database. Can I recover the photos?
 

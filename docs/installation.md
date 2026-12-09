@@ -238,7 +238,7 @@ Avapeek is an installable PWA. Browsers only offer installation (and run the ser
 
 ## First account
 
-Open your URL. While the database has no users, registration is open: create the first account. From then on `/api/auth/registration-mode` reports `invite_only` and new accounts can only be created through an invite link. Create a child, then use its invite action to generate a link for each relative. Choose a strong password and **write it down**: there is no password reset (see [security.md](security.md#password-loss)).
+Open your URL. While the database has no users, registration is open: create the first account. From then on `/api/auth/registration-mode` reports `invite_only` and new accounts can only be created through an invite link. Create a child, then use its invite action to generate a link for each relative. Choose a strong password, then create a **recovery key** in Settings → Security and keep it somewhere safe: it is the only way to reset a password without losing albums (see [security.md](security.md#password-loss)).
 
 ## Upgrading
 

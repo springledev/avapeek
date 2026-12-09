@@ -4,6 +4,24 @@ All notable changes to Avapeek are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- Recovery key: create one in Settings → Security and keep it somewhere safe. If you forget your password, "Forgot password?" on the sign-in page lets you choose a new one with it, and every album stays readable. Settings reminds you until you have one
+- Password reset links: an album owner can create a one-time link for a member who has no recovery key, from the member's sheet in kid settings. The link works for 24 hours and can be cancelled. The member gets new keys, so album owners and admins share each album with them again; albums only they could open are lost
+- `php artisan avapeek:password-reset {email}` creates the same link for any account, including album owners, who can't be reset from the app. `--clear-mfa` also removes the account's two-factor methods
+- People waiting for access now show a warning when they reset their password, so admins check with them before sharing albums again
+
+### Changed
+
+- Dependencies updated
+
+### Upgrading
+
+- Run the database migration. It only adds columns, and nothing needs re-entering
+- After the update, each person's browser adds recovery copies of their album keys the next time they sign in. An album is only covered by a recovery key once that has happened
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
