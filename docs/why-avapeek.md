@@ -62,7 +62,7 @@ Avapeek is not for everyone. Know these before you commit.
 - **A lost password means lost photos.** There is no password reset and no recovery key, because the server never has your keys. If you forget your password, your own keys cannot be recovered. Another family member with access can invite you again with a new account. See [password loss](security.md#password-loss).
 - **Lose the database, lose the photos.** The database holds the wrapped keys. The bucket alone is unreadable. Back up both. See [backups](installation.md#backups).
 - **A malicious server operator is not covered.** The encryption code is delivered by the server you use. If you run it yourself, that operator is you. If you ever use an instance run by someone else, you are trusting them not to ship modified code. See the [threat model](security.md#threat-model).
-- **Some metadata is visible to the server.** Child names, who belongs to which child, photo dates and sizes, and comment timing are not encrypted. See [what the server sees](security.md#what-the-server-sees).
+- **Some metadata is visible to the server.** Who belongs to which child, photo dates and sizes, and comment timing are not encrypted. Child names and birth dates are. See [what the server sees](security.md#what-the-server-sees).
 - **Removing a member does not rotate keys.** Someone who already saved photos or keys keeps them. See [known limitations](security.md#known-limitations).
 - **Not independently audited.**
 - **Smaller feature set.** No face recognition, no automatic albums, no full-library search, no native iOS or Android app (it is an installable web app), no video-focused features. Offline use is limited.

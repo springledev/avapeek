@@ -4,6 +4,22 @@ All notable changes to Avapeek are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+### Added
+
+- View-only links: select photos and create a link anyone can open without an account. The key is in the part of the link after `#`, which never reaches the server. Links can expire after 1, 7 or 30 days, can be revoked from kid settings, and stop working if the person who made them leaves the album
+- Album archives: "Move / back up album" in kid settings saves an encrypted `.avapeek` file protected by a passphrase you choose, and "Import album" restores it on any Avapeek instance, hosted or self-hosted. Photos stay encrypted the whole way. Comments keep their author's name, marked "(imported)"; members are invited again on the new instance
+
+### Changed
+
+- Children's names and birth dates are now encrypted in the browser, so the server can no longer read them. Album links use random IDs instead of the child's name
+- Invite links carry a key after `#` so the invite page can still show the child's name. Copying a pending invite again from a different device gives a link without it, and the invite page then says "an album"
+
+### Upgrading
+
+- **Breaking:** the database migration removes existing children's names and birth dates, because the server cannot encrypt them. Each album shows as "Album" afterwards; open kid settings and enter the name and birth date again
+
 ## [0.1.3] - 2026-11-04
 
 ### Changed
