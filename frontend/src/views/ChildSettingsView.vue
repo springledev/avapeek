@@ -12,6 +12,7 @@ import UiSheet from '@/components/ui/UiSheet.vue'
 import UiLoadError from '@/components/ui/UiLoadError.vue'
 import ChildExportSheet from '@/components/ChildExportSheet.vue'
 import AlbumArchiveExportSheet from '@/components/AlbumArchiveExportSheet.vue'
+import ChildShareLinks from '@/components/share/ChildShareLinks.vue'
 import PasswordConfirmSheet from '@/components/PasswordConfirmSheet.vue'
 import AdminPendingAccessBanner from '@/components/AdminPendingAccessBanner.vue'
 import { invalidatePendingGrants } from '@/services/pending-grants'
@@ -498,6 +499,10 @@ function formatLastActive(dateStr: string | null): string {
       <div v-if="canManageMembers" class="child-settings__section">
         <h3 class="child-settings__section-title">Invite</h3>
         <UiButton variant="accent" @click="showInviteSheet = true"> Generate invite link </UiButton>
+      </div>
+
+      <div class="child-settings__section">
+        <ChildShareLinks :child-id="childId" />
       </div>
 
       <div class="child-settings__section">

@@ -93,6 +93,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      // Public view-only share link: no auth, no app shell, never redirected to login.
+      path: '/s/:token',
+      name: 'public-share',
+      component: () => import('@/views/PublicShareView.vue'),
+    },
+    {
       path: '/invite/:token',
       name: 'invite-accept',
       component: () => import('@/views/InviteAcceptView.vue'),

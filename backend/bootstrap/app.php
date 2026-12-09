@@ -3,12 +3,14 @@
 use App\Http\Middleware\EnsureChildAdmin;
 use App\Http\Middleware\EnsureChildMember;
 use App\Http\Middleware\EnsureChildOwner;
+use App\Http\Middleware\PublicShareHeaders;
 use App\Http\Middleware\TrustCaddyProxy;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -24,7 +26,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'child.member' => EnsureChildMember::class,
             'child.admin' => EnsureChildAdmin::class,
             'child.owner' => EnsureChildOwner::class,
+            'share.headers' => PublicShareHeaders::class,
         ]);
+
+        // Must wrap the throttle, so a 429 from the public share API still gets no-store/no-referrer.
+        $middleware->prependToPriorityList(ThrottleRequests::class, PublicShareHeaders::class);
 
         // The API has no login page to redirect guests to (the SPA has its own),
         // so unauthenticated requests always get a JSON 401 instead of trying

@@ -112,3 +112,36 @@ export function recallCreatedKey(id: string): string | null {
     return null
   }
 }
+
+/** base64url (no padding) of the raw AES key, zeroing the raw bytes after. The key must be extractable. */
+export async function exportKeyToFragment(key: CryptoKey): Promise<string> {
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key))
+  try {
+    return bytesToBase64Url(raw)
+  } finally {
+    raw.fill(0)
+  }
+}
+
+/**
+ * Parses `#k=<base64url>` (a leading `#` is optional) into a non-extractable AES-GCM
+ * key usable only for decryption. Returns null for a missing or malformed key.
+ */
+export async function importKeyFromFragment(hash: string): Promise<CryptoKey | null> {
+  const encoded = parseKeyFragment(hash)
+  if (!encoded) return null
+  let raw: Uint8Array<ArrayBuffer>
+  try {
+    raw = base64UrlToBytes(encoded)
+  } catch {
+    return null
+  }
+  try {
+    if (raw.length !== 32) return null
+    return await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt'])
+  } catch {
+    return null
+  } finally {
+    raw.fill(0)
+  }
+}
