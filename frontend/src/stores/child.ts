@@ -16,13 +16,20 @@ import {
   importPublicKey,
   rewrapDEKForPublicKey,
 } from '@/crypto/keychain'
-import type { Child, ChildDetail, ChildMember, InviteResponse } from '@/types/child'
+import { encryptString } from '@/crypto/encrypt'
+import { ageAt } from '@/utils/childHelpers'
+import { encryptChildDetails, tryDecryptText } from '@/utils/childDetails'
+import { exportKeyToBase64Url, buildKeyFragment, storeCreatedKey } from '@/utils/fragmentKey'
+import type { ApiChild, Child, ChildDetail, ChildMember, InviteResponse } from '@/types/child'
 import type { EncryptionKey } from '@/types/auth'
 
 export type AccessReminderResult =
   | { status: 'sent' }
   | { status: 'already_sent'; retryAfter: number | null }
   | { status: 'error'; message: string }
+
+/** Shown while a child's name cannot be decrypted (no key yet, or a failed decrypt). */
+export const UNKNOWN_CHILD_NAME = 'Album'
 
 /** A loaded child list is kept this long before `fetchChildren` asks the server again. */
 const CHILDREN_TTL_MS = 30_000
@@ -37,6 +44,8 @@ export const useChildStore = defineStore('child', () => {
   const childrenLoaded = ref(false)
   /** A child created on the server whose encryption key POST failed. */
   const keyPendingChild = ref<Child | null>(null)
+  /** DEKs that already encrypted a child's details but are not stored yet; a retry must reuse them. */
+  const keyPendingDeks = new Map<number, CryptoKey>()
 
   const currentChild = computed(() => {
     if (!currentChildId.value) return null
@@ -160,9 +169,37 @@ export const useChildStore = defineStore('child', () => {
   }
 
   const childrenRequest = createSharedRequest(async () => {
-    const response = await api.get<{ data: Child[] }>('/children')
+    const response = await api.get<{ data: ApiChild[] }>('/children')
     return response.data.data
   }, CHILDREN_TTL_MS)
+
+  /**
+   * Decrypts a child's name and birth date with its DEK. Without the key (or when decrypting
+   * fails) the name falls back to a placeholder; ciphertext is never shown.
+   */
+  async function hydrateChild<T extends ApiChild>(
+    raw: T,
+  ): Promise<T & Pick<Child, 'name' | 'birth_date' | 'age'>> {
+    const dek = await tryGetChildDEK(raw.id)
+    const name = await tryDecryptText(raw.name_enc, raw.iv_name, dek)
+    const birthDate = await tryDecryptText(raw.birth_date_enc, raw.iv_birth_date, dek)
+    return {
+      ...raw,
+      name: name ?? UNKNOWN_CHILD_NAME,
+      birth_date: birthDate,
+      age: ageAt(birthDate),
+    }
+  }
+
+  /** Re-reads names once keys changed (a shared key was unlocked), without refetching. */
+  async function refreshChildNames(): Promise<void> {
+    children.value = await Promise.all(children.value.map((c) => hydrateChild(c)))
+  }
+
+  /** The decrypted name for a child id, for places that only hold the id (e.g. a photo's albums). */
+  function childName(childId: number): string {
+    return children.value.find((c) => c.id === childId)?.name ?? UNKNOWN_CHILD_NAME
+  }
 
   /**
    * Loads the child list. Concurrent callers share one request, and a list loaded in the last
@@ -175,7 +212,9 @@ export const useChildStore = defineStore('child', () => {
     error.value = null
 
     try {
-      children.value = await childrenRequest.get(options)
+      children.value = await Promise.all(
+        (await childrenRequest.get(options)).map((c) => hydrateChild(c)),
+      )
       childrenLoaded.value = true
     } catch (err) {
       console.error('Failed to fetch children:', err)
@@ -191,9 +230,12 @@ export const useChildStore = defineStore('child', () => {
     error.value = null
 
     try {
-      const response = await api.get<{ data: ChildDetail }>(`/children/${childId}`)
-      currentChildDetail.value = response.data.data
-      return response.data.data
+      const response = await api.get<{ data: Omit<ChildDetail, 'name' | 'birth_date' | 'age'> }>(
+        `/children/${childId}`,
+      )
+      const detail = await hydrateChild(response.data.data)
+      currentChildDetail.value = detail
+      return detail
     } catch (err) {
       console.error('Failed to fetch child detail:', err)
       error.value = apiErrorMessage(err, 'Failed to load child details.')
@@ -207,13 +249,12 @@ export const useChildStore = defineStore('child', () => {
    * Creates and registers the DEK for a child that already exists on the server.
    * Kept separate so a failed key POST can be retried without creating a second child.
    */
-  async function createKeyForChild(child: Child): Promise<void> {
+  async function createKeyForChild(child: Child, dek: CryptoKey): Promise<void> {
     const authStore = useAuthStore()
     if (!authStore.kek) {
       throw new Error('KEK not available. Please log in again.')
     }
 
-    const dek = await generateDEK()
     const wrappedDek = await wrapDEK(dek, authStore.kek)
 
     await api.post('/encryption-keys', {
@@ -225,7 +266,8 @@ export const useChildStore = defineStore('child', () => {
       ...authStore.encryptionKeys,
       {
         child_id: child.id,
-        child_name: child.name,
+        name_enc: child.name_enc,
+        iv_name: child.iv_name,
         encrypted_dek: wrappedDek,
         wrap_type: 'kek',
         key_version: 1,
@@ -246,26 +288,33 @@ export const useChildStore = defineStore('child', () => {
     keyPendingChild.value = null
 
     try {
-      const response = await api.post<{ data: Child }>('/children', {
-        name,
-        birth_date: birthDate,
-      })
+      // The DEK exists before the child does: the name and birth date are sealed with it
+      // client-side, and only ciphertext reaches the server.
+      const dek = await generateDEK()
+      const response = await api.post<{ data: ApiChild }>(
+        '/children',
+        await encryptChildDetails(name, birthDate, dek),
+      )
 
       const child: Child = {
         ...response.data.data,
         role: response.data.data.role || 'owner',
         relationship: response.data.data.relationship || 'parent',
+        name,
+        birth_date: birthDate,
+        age: ageAt(birthDate),
       }
 
       children.value.push(child)
       childrenRequest.invalidate()
 
       try {
-        await createKeyForChild(child)
+        await createKeyForChild(child, dek)
       } catch (keyErr) {
         // The child exists server-side without a key; remember it so the caller can
         // retry only the key step instead of creating a duplicate child.
         keyPendingChild.value = child
+        keyPendingDeks.set(child.id, dek)
         console.error('Failed to create encryption key for child:', keyErr)
         error.value = apiErrorMessage(
           keyErr,
@@ -299,8 +348,11 @@ export const useChildStore = defineStore('child', () => {
     error.value = null
 
     try {
-      await createKeyForChild(child)
+      const dek = keyPendingDeks.get(child.id)
+      if (!dek) throw new Error('No child is waiting for key setup.')
+      await createKeyForChild(child, dek)
       keyPendingChild.value = null
+      keyPendingDeks.delete(child.id)
       return child
     } catch (err) {
       console.error('Failed to create encryption key for child:', err)
@@ -327,7 +379,20 @@ export const useChildStore = defineStore('child', () => {
     error.value = null
 
     try {
-      await createKeyForChild(child)
+      // The old details were sealed with a key nobody has, so re-seal them with the new one.
+      let dek = keyPendingDeks.get(childId)
+      if (!dek) {
+        dek = await generateDEK()
+        const response = await api.put<{ data: ApiChild }>(
+          `/children/${childId}`,
+          await encryptChildDetails(child.name, child.birth_date, dek),
+        )
+        const idx = children.value.findIndex((c) => c.id === childId)
+        if (idx >= 0) children.value[idx] = { ...child, ...response.data.data }
+        keyPendingDeks.set(childId, dek)
+      }
+      await createKeyForChild(children.value.find((c) => c.id === childId) ?? child, dek)
+      keyPendingDeks.delete(childId)
       if (keyPendingChild.value?.id === childId) keyPendingChild.value = null
       return child
     } catch (err) {
@@ -347,15 +412,28 @@ export const useChildStore = defineStore('child', () => {
     error.value = null
 
     try {
-      const response = await api.put<{ data: Child }>(`/children/${childId}`, {
-        name: payload.name,
-        birth_date: payload.birthDate,
-      })
+      const dek = await ensureDEK(childId)
+      const response = await api.put<{ data: ApiChild }>(
+        `/children/${childId}`,
+        await encryptChildDetails(payload.name, payload.birthDate, dek),
+      )
 
       const idx = children.value.findIndex((c) => c.id === childId)
       const existing = idx >= 0 ? children.value[idx] : undefined
-      const updated: Child = existing ? { ...existing, ...response.data.data } : response.data.data
+      const decrypted = {
+        name: payload.name,
+        birth_date: payload.birthDate,
+        age: ageAt(payload.birthDate),
+      }
+      const updated = { ...existing, ...response.data.data, ...decrypted } as Child
       if (idx >= 0) children.value[idx] = updated
+      if (currentChildDetail.value?.id === childId) {
+        currentChildDetail.value = {
+          ...currentChildDetail.value,
+          ...response.data.data,
+          ...decrypted,
+        }
+      }
       childrenRequest.invalidate()
 
       return updated
@@ -380,6 +458,7 @@ export const useChildStore = defineStore('child', () => {
       const authStore = useAuthStore()
       authStore.setEncryptionKeys(authStore.encryptionKeys.filter((k) => k.child_id !== childId))
       deks.value.delete(childId)
+      keyPendingDeks.delete(childId)
       children.value = children.value.filter((c) => c.id !== childId)
       if (currentChildId.value === childId) currentChildId.value = null
       if (currentChildDetail.value?.id === childId) currentChildDetail.value = null
@@ -411,14 +490,30 @@ export const useChildStore = defineStore('child', () => {
     error.value = null
 
     try {
+      // The invite page shows the child's name, but the server never sees it: it is sealed with
+      // a fresh key that travels only in the link's #fragment.
+      const name = children.value.find((c) => c.id === childId)?.name
+      const hasName = !!name && name !== UNKNOWN_CHILD_NAME
+      const inviteKey = hasName ? await generateDEK() : null
+      const sealedName = hasName && inviteKey ? await encryptString(name, inviteKey) : null
+
       const response = await api.post<{ data: InviteResponse }>(`/children/${childId}/invite`, {
         role,
         relationship,
         can_upload: canUpload,
+        ...(sealedName
+          ? { child_name_enc: sealedName.encrypted, iv_child_name: sealedName.iv }
+          : {}),
       })
 
       invalidatePendingInvites()
-      return response.data.data
+      const invite = response.data.data
+      if (inviteKey) {
+        const exported = await exportKeyToBase64Url(inviteKey)
+        storeCreatedKey(invite.token, exported)
+        return { ...invite, url: `${invite.url}${buildKeyFragment(exported)}` }
+      }
+      return invite
     } catch (err) {
       console.error('Failed to create invite:', err)
       error.value = apiErrorMessage(err, 'Failed to create invite.')
@@ -584,6 +679,8 @@ export const useChildStore = defineStore('child', () => {
     tryGetChildDEK,
     fetchChildren,
     fetchChildDetail,
+    refreshChildNames,
+    childName,
     createChild,
     retryKeySetup,
     finishKeySetup,

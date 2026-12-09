@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Concerns\FormatsPhotos;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CompleteUploadRequest;
+use App\Http\Requests\ImportCompletePhotoRequest;
+use App\Http\Requests\ImportPhotoRequest;
 use App\Http\Requests\PhotoMetadataRequest;
 use App\Http\Requests\UploadIntentRequest;
+use App\Models\Child;
 use App\Models\Photo;
 use App\Models\Tag;
 use App\Models\UploadIntent;
@@ -15,8 +18,10 @@ use App\Services\PhotoRemovalService;
 use App\Services\QuotaService;
 use App\Services\StorageService;
 use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -39,10 +44,65 @@ class PhotoController extends Controller
     public function upload(PhotoMetadataRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $childrenData = json_decode($validated['children'], true);
 
+        return $this->storeProxied(
+            $validated,
+            json_decode($validated['children'], true),
+            $request->user(),
+            $request->file('file'),
+            $request->file('thumbnail'),
+        );
+    }
+
+    /**
+     * Proxy upload of an archived photo into an album being imported (owner only, see routes).
+     * A ref that was already imported answers 200 with the existing photo and stores nothing.
+     */
+    public function importUpload(ImportPhotoRequest $request, Child $child): JsonResponse
+    {
         $user = $request->user();
+        $validated = $request->validated();
 
+        if ($notImport = $this->notImportTargetResponse($child)) {
+            return $notImport;
+        }
+
+        if ($existing = $this->importedPhoto($child, $validated['import_ref'])) {
+            return $this->createdPhotoResponse($existing, $user, 200);
+        }
+
+        try {
+            return $this->storeProxied(
+                $validated,
+                $this->importChildrenData($child, $validated),
+                $user,
+                $request->file('file'),
+                $request->file('thumbnail'),
+                $this->importContext($child, $validated),
+            );
+        } catch (UniqueConstraintViolationException $e) {
+            // A parallel request imported the same ref first; its photo wins.
+            if ($existing = $this->importedPhoto($child, $validated['import_ref'])) {
+                return $this->createdPhotoResponse($existing, $user, 200);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  array<int|string, mixed>  $childrenData
+     * @param  array{child_id: int, ref: string, created_at: ?string}|null  $import
+     */
+    private function storeProxied(
+        array $validated,
+        array $childrenData,
+        User $user,
+        UploadedFile $fileObj,
+        UploadedFile $thumbObj,
+        ?array $import = null,
+    ): JsonResponse {
         if ($invalid = $this->invalidChildIdsResponse($user, $childrenData)) {
             return $invalid;
         }
@@ -54,9 +114,6 @@ class PhotoController extends Controller
         if ($invalid = $this->invalidTagIdsResponse($validated, $childrenData)) {
             return $invalid;
         }
-
-        $fileObj = $request->file('file');
-        $thumbObj = $request->file('thumbnail');
 
         if ($fileObj->getSize() > 52428800) {
             return response()->json(['message' => 'Uploaded file exceeds the maximum allowed size of 50 MB.'], 413);
@@ -79,7 +136,7 @@ class PhotoController extends Controller
             $this->storageService->upload($originalPath, file_get_contents($fileObj->getPathname()));
             $this->storageService->upload($thumbPath, file_get_contents($thumbObj->getPathname()));
 
-            $photo = $this->persistPhoto($validated, $childrenData, $user, $uuid, $originalPath, $thumbPath, $totalBytes);
+            $photo = $this->persistPhoto($validated, $childrenData, $user, $uuid, $originalPath, $thumbPath, $totalBytes, null, $import);
         } catch (\Throwable $e) {
             $this->cleanupBlobs([$originalPath, $thumbPath]);
 
@@ -154,10 +211,42 @@ class PhotoController extends Controller
      */
     public function complete(CompleteUploadRequest $request, string $uuid): JsonResponse
     {
+        return $this->completeDirect($request, $uuid);
+    }
+
+    /**
+     * Direct-upload completion of an archived photo into an album being imported (owner only).
+     * A ref that was already imported discards this upload's blobs and answers 200.
+     */
+    public function importComplete(ImportCompletePhotoRequest $request, Child $child, string $uuid): JsonResponse
+    {
+        if ($notImport = $this->notImportTargetResponse($child)) {
+            return $notImport;
+        }
+
+        $validated = $request->validated();
+
+        try {
+            return $this->completeDirect($request, $uuid, $this->importContext($child, $validated));
+        } catch (UniqueConstraintViolationException $e) {
+            // A parallel request imported the same ref first; this upload was cleaned up.
+            if ($existing = $this->importedPhoto($child, $validated['import_ref'])) {
+                return $this->createdPhotoResponse($existing, $request->user(), 200);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * @param  array{child_id: int, ref: string, created_at: ?string, encrypted_pek: string, iv_pek: string}|null  $import
+     */
+    private function completeDirect(PhotoMetadataRequest $request, string $uuid, ?array $import = null): JsonResponse
+    {
         $user = $request->user();
 
         try {
-            return DB::transaction(fn (): JsonResponse => $this->completeClaimed($request, $user, $uuid));
+            return DB::transaction(fn (): JsonResponse => $this->completeClaimed($request, $user, $uuid, $import));
         } catch (HttpException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -201,13 +290,21 @@ class PhotoController extends Controller
      * Runs inside a transaction holding a row lock on the intent, so parallel
      * completes of the same intent are serialized and only one can win.
      */
-    private function completeClaimed(CompleteUploadRequest $request, User $user, string $uuid): JsonResponse
+    private function completeClaimed(PhotoMetadataRequest $request, User $user, string $uuid, ?array $import = null): JsonResponse
     {
         $intent = UploadIntent::where('uuid', $uuid)
             ->where('user_id', $user->id)
             ->unexpired()
             ->lockForUpdate()
             ->first();
+
+        if ($import !== null && ($existing = $this->importedPhoto(Child::findOrFail($import['child_id']), $import['ref']))) {
+            if ($intent !== null) {
+                $this->discardIntent($intent);
+            }
+
+            return $this->createdPhotoResponse($existing, $user, 200);
+        }
 
         if ($intent === null) {
             // Retry after a lost 201: the photo exists and is this user's, so answer idempotently.
@@ -225,7 +322,9 @@ class PhotoController extends Controller
             return response()->json(['message' => 'original_mime does not match the upload intent.'], 422);
         }
 
-        $childrenData = json_decode($validated['children'], true);
+        $childrenData = $import === null
+            ? json_decode($validated['children'], true)
+            : [$import['child_id'] => ['encrypted_pek' => $import['encrypted_pek'], 'iv_pek' => $import['iv_pek']]];
 
         if ($invalid = $this->invalidChildIdsResponse($user, $childrenData)) {
             $this->discardIntent($intent);
@@ -265,6 +364,7 @@ class PhotoController extends Controller
             $validated, $childrenData, $user, $intent->uuid, $intent->original_path, $intent->thumbnail_path,
             $originalBytes + $thumbBytes,
             fn () => $intent->delete(),
+            $import,
         );
 
         return $this->createdPhotoResponse($photo, $user);
@@ -349,6 +449,48 @@ class PhotoController extends Controller
         return null;
     }
 
+    /**
+     * Import endpoints only write into albums created by an import; merging an archive
+     * into an existing album is not supported.
+     */
+    private function notImportTargetResponse(Child $child): ?JsonResponse
+    {
+        if ($child->import_archive_id === null) {
+            return response()->json(['message' => 'This album was not created by an import.'], 409);
+        }
+
+        return null;
+    }
+
+    private function importedPhoto(Child $child, string $ref): ?Photo
+    {
+        return $child->photos()->wherePivot('import_ref', $ref)->first();
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<int, array{encrypted_pek: string, iv_pek: string}>
+     */
+    private function importChildrenData(Child $child, array $validated): array
+    {
+        return [$child->id => ['encrypted_pek' => $validated['encrypted_pek'], 'iv_pek' => $validated['iv_pek']]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array{child_id: int, ref: string, created_at: ?string, encrypted_pek: string, iv_pek: string}
+     */
+    private function importContext(Child $child, array $validated): array
+    {
+        return [
+            'child_id' => $child->id,
+            'ref' => $validated['import_ref'],
+            'created_at' => $validated['created_at'] ?? null,
+            'encrypted_pek' => $validated['encrypted_pek'],
+            'iv_pek' => $validated['iv_pek'],
+        ];
+    }
+
     private function discardIntent(UploadIntent $intent): void
     {
         // Never delete blobs a live photo points at.
@@ -367,6 +509,7 @@ class PhotoController extends Controller
      *
      * @param  array<string, mixed>  $validated
      * @param  array<int|string, array{encrypted_pek: string, iv_pek: string}>  $childrenData
+     * @param  array{child_id: int, ref: string, created_at: ?string}|null  $import  keeps the archive ref and original upload time
      */
     private function persistPhoto(
         array $validated,
@@ -377,9 +520,10 @@ class PhotoController extends Controller
         string $thumbPath,
         int $totalBytes,
         ?Closure $inTransaction = null,
+        ?array $import = null,
     ): Photo {
-        return DB::transaction(function () use ($validated, $childrenData, $user, $uuid, $originalPath, $thumbPath, $totalBytes, $inTransaction): Photo {
-            $photo = Photo::create([
+        return DB::transaction(function () use ($validated, $childrenData, $user, $uuid, $originalPath, $thumbPath, $totalBytes, $inTransaction, $import): Photo {
+            $photo = new Photo([
                 'uuid' => $uuid,
                 'uploaded_by' => $user->id,
                 'original_path' => $originalPath,
@@ -400,10 +544,21 @@ class PhotoController extends Controller
                 'taken_at' => $validated['taken_at'] ?? null,
             ]);
 
+            if ($import === null) {
+                $photo->save();
+            } else {
+                // An import restores history: no "new photo" push, original upload time kept.
+                if ($import['created_at'] !== null) {
+                    $photo->created_at = $import['created_at'];
+                }
+                Photo::withoutEvents(fn () => $photo->save());
+            }
+
             foreach ($childrenData as $childId => $wrap) {
                 $photo->children()->attach($childId, [
                     'encrypted_pek' => $wrap['encrypted_pek'],
                     'iv_pek' => $wrap['iv_pek'],
+                    'import_ref' => $import !== null && (int) $childId === $import['child_id'] ? $import['ref'] : null,
                 ]);
             }
 
@@ -432,7 +587,7 @@ class PhotoController extends Controller
     private function createdPhotoResponse(Photo $photo, User $user, int $status = 201): JsonResponse
     {
         $photo->load(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }]);
         $photo->loadCount('comments');
 
@@ -448,7 +603,7 @@ class PhotoController extends Controller
         $memberships = $this->viewerMemberships($user);
 
         $query = Photo::visibleTo($user)->with(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }])->withCount('comments');
@@ -501,7 +656,7 @@ class PhotoController extends Controller
         Gate::authorize('view', $photo);
 
         $photo->load(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }]);
@@ -560,7 +715,7 @@ class PhotoController extends Controller
         $photo->update($validated);
 
         $photo->load(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }]);
@@ -577,7 +732,7 @@ class PhotoController extends Controller
         $accessibleChildIds = $user->children()->pluck('children.id');
         $memberships = $this->viewerMemberships($user);
         $photos = Photo::visibleTo($user)->with(['tags', 'children' => function ($q) {
-            $q->select('children.id', 'children.name', 'children.avatar_color');
+            $q->select('children.id', 'children.avatar_color');
         }, 'uploader' => function ($q) {
             $q->select('id', 'display_name');
         }])

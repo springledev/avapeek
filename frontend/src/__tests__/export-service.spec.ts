@@ -189,6 +189,9 @@ describe('manifest', () => {
     width: 4,
     height: 3,
     iv_original: 'iv',
+    iv_thumbnail: 'ivt',
+    lqip_encrypted: null,
+    iv_lqip: null,
     name_encrypted: null,
     iv_name: null,
     exif_encrypted: null,
@@ -200,6 +203,7 @@ describe('manifest', () => {
     encrypted_pek: 'p',
     iv_pek: 'i',
     presigned_url: 'https://s3.test/1',
+    thumbnail_url: 'https://s3.test/1/thumb',
   }
 
   it('builds entries with null EXIF and an explicit failed list', () => {

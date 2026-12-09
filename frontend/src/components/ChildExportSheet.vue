@@ -4,6 +4,7 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiSheet from '@/components/ui/UiSheet.vue'
 import { useChildExport } from '@/composables/useChildExport'
 import { useMotionPolicy } from '@/composables/useMotionPolicy'
+import { formatSize } from '@/lib/util'
 
 const props = defineProps<{
   open: boolean
@@ -32,12 +33,6 @@ const isBusy = computed(() => state.value === 'listing' || state.value === 'expo
 const percent = computed(() =>
   total.value === 0 ? 0 : Math.min(100, Math.round((photosDone.value / total.value) * 100)),
 )
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(0)} MB`
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
-}
 
 watch(
   () => props.open,

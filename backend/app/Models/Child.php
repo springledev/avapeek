@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Str;
 
 /** @use HasFactory<ChildFactory> */
 class Child extends Model
@@ -15,17 +16,38 @@ class Child extends Model
     /** @use HasFactory<ChildFactory> */
     use HasFactory;
 
-    protected $fillable = [
-        'name',
-        'slug',
-        'birth_date',
-        'avatar_color',
-        'created_by',
+    public const AVATAR_PALETTE = [
+        '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
+        '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
     ];
 
-    protected $casts = [
-        'birth_date' => 'date',
+    protected $fillable = [
+        'name_enc',
+        'iv_name',
+        'slug',
+        'birth_date_enc',
+        'iv_birth_date',
+        'avatar_color',
+        'created_by',
+        'import_archive_id',
     ];
+
+    /**
+     * Random, never derived from the child's name.
+     */
+    public static function generateUniqueSlug(): string
+    {
+        do {
+            $slug = Str::lower(Str::random(10));
+        } while (static::where('slug', $slug)->exists());
+
+        return $slug;
+    }
+
+    public static function paletteColorFor(int $id): string
+    {
+        return self::AVATAR_PALETTE[$id % count(self::AVATAR_PALETTE)];
+    }
 
     public function users(): BelongsToMany
     {
@@ -57,29 +79,5 @@ class Child extends Model
     public function invites(): HasMany
     {
         return $this->hasMany(Invite::class);
-    }
-
-    public function ageAt(?\DateTime $date = null): ?string
-    {
-        if (! $this->birth_date) {
-            return null;
-        }
-
-        $date = $date ?? now();
-        $diff = $this->birth_date->diff($date);
-
-        if ($diff->y === 0 && $diff->m === 0) {
-            return "{$diff->d} days old";
-        }
-
-        if ($diff->y === 0) {
-            return "{$diff->m} month".($diff->m > 1 ? 's' : '').' old';
-        }
-
-        if ($diff->y < 5) {
-            return "{$diff->y} year".($diff->y > 1 ? 's' : '').", {$diff->m} month".($diff->m > 1 ? 's' : '');
-        }
-
-        return "{$diff->y} years old";
     }
 }

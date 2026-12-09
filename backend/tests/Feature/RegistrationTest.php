@@ -90,7 +90,8 @@ describe('POST /api/auth/register — invite-only mode', function () {
         $response->assertStatus(201)
             ->assertJsonPath('user.email', 'invited@example.com')
             ->assertJsonPath('accepted_child.child_id', $child->id)
-            ->assertJsonPath('accepted_child.child_name', $child->name)
+            ->assertJsonPath('accepted_child.child_name_enc', $invite->child_name_enc)
+            ->assertJsonMissingPath('accepted_child.child_name')
             ->assertJsonPath('accepted_child.child_slug', $child->slug);
     });
 
@@ -249,7 +250,8 @@ describe('POST /api/auth/register — invite acceptance side effects', function 
 
         $response->assertStatus(201)
             ->assertJsonPath('accepted_child.child_id', $child->id)
-            ->assertJsonPath('accepted_child.child_name', $child->name)
+            ->assertJsonPath('accepted_child.child_name_enc', $invite->child_name_enc)
+            ->assertJsonMissingPath('accepted_child.child_name')
             ->assertJsonPath('accepted_child.child_slug', $child->slug);
     });
 });

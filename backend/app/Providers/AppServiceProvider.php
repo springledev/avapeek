@@ -55,6 +55,8 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('export', fn (Request $request) => Limit::perMinute(30)->by('export:'.($request->user()?->id ?: $request->ip())));
 
+        RateLimiter::for('import', fn (Request $request) => Limit::perMinute(60)->by('import:'.($request->user()?->id ?: $request->ip())));
+
         RateLimiter::for('tags', fn (Request $request) => Limit::perMinute(30)->by('tags:'.($request->user()?->id ?: $request->ip())));
 
         RateLimiter::for('invite', fn (Request $request) => Limit::perHour(10)->by($request->user()?->id ?: $request->ip()));

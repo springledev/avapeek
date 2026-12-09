@@ -73,7 +73,14 @@ async function mountView(role: string) {
   setActivePinia(pinia)
   useAuthStore().kek = {} as CryptoKey
   useAuthStore().encryptionKeys = [
-    { child_id: 7, child_name: 'Emma', encrypted_dek: 'own', wrap_type: 'kek', key_version: 1 },
+    {
+      child_id: 7,
+      name_enc: null,
+      iv_name: null,
+      encrypted_dek: 'own',
+      wrap_type: 'kek',
+      key_version: 1,
+    },
   ]
   useAuthStore().user = {
     id: 1,
@@ -86,6 +93,10 @@ async function mountView(role: string) {
     {
       id: 7,
       slug: 'emma',
+      name_enc: 'enc',
+      iv_name: 'iv',
+      birth_date_enc: null,
+      iv_birth_date: null,
       name: 'Emma',
       birth_date: null,
       avatar_color: '#FF6B6B',
@@ -248,7 +259,7 @@ describe('ChildSettingsView pending invite link', () => {
     pendingInvites = [
       {
         id: 5,
-        child_name: 'Emma',
+        child_id: 7,
         role: 'member',
         relationship: null,
         token: 'tok123',

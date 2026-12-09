@@ -29,6 +29,7 @@ class Tag extends Model
         'created_by',
         'name_encrypted',
         'iv_name',
+        'import_ref',
     ];
 
     protected $casts = [

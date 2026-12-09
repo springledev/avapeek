@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AlbumImportController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChildController;
 use App\Http\Controllers\Api\ChildExportController;
@@ -58,6 +59,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     // Children
     Route::get('/children', [ChildController::class, 'index']);
     Route::post('/children', [ChildController::class, 'store']);
+
+    // Encrypted album archive import: creates an album the caller owns (ciphertext only)
+    Route::post('/imports', [AlbumImportController::class, 'store'])->middleware('throttle:import');
 
     // Web Push (generic notifications; endpoint/keys are never returned)
     Route::get('/push/config', [PushController::class, 'config']);
@@ -139,6 +143,16 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
         // Owner only
         Route::middleware('child.owner')->group(function () {
+            // Encrypted album archive import into an album created by POST /imports
+            Route::middleware('throttle:import')->group(function () {
+                Route::get('/imports/{child}', [AlbumImportController::class, 'show']);
+                Route::post('/imports/{child}/comments', [AlbumImportController::class, 'comments']);
+            });
+            Route::post('/imports/{child}/photos', [PhotoController::class, 'importUpload'])->middleware('throttle:upload');
+            Route::post('/imports/{child}/photos/{uuid}/complete', [PhotoController::class, 'importComplete'])
+                ->middleware('throttle:upload')
+                ->whereUuid('uuid');
+
             Route::patch('/children/{child}/members/{user}', [ChildMembershipController::class, 'updateRole']);
             Route::post('/children/{child}/transfer-ownership', [ChildMembershipController::class, 'transferOwnership'])
                 ->middleware('throttle:password-confirm');

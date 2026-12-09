@@ -10,7 +10,7 @@ import {
   decryptTagNames,
   decryptText,
   downloadOriginalBytes,
-  listExportComments,
+  listAllExportComments,
   listExportPage,
   type ExportComment,
   type ExportPhoto,
@@ -55,7 +55,8 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
-function pad(n: number): string {
+/** Two-digit part number for file names. */
+export function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
 
@@ -74,15 +75,60 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+/** The child an export runs for. */
+export interface ExportTarget {
+  id: number
+  name: string
+}
+
+/** What a format builder gets from the shared runner. */
+export interface ExportRunner {
+  child(): ExportTarget
+  /** Photos of one part, in id order, paged with keyset cursors. */
+  photosInPart(part: PartPlan, signal: AbortSignal): AsyncGenerator<ExportPhoto>
+  /** Retries a flaky step with exponential backoff; gives up on abort. */
+  withRetry<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T>
+  /** Counts a photo written to the current part. */
+  photoDone(bytes: number): void
+  /** Records a photo left out of the export; never pass decrypted data as the reason. */
+  photoFailed(id: number, error: unknown): void
+  /** Photos left out so far. */
+  failures(): ManifestFailure[]
+}
+
+export interface PartContext {
+  part: PartPlan
+  partNumber: number
+  totalParts: number
+  isLast: boolean
+  signal: AbortSignal
+}
+
+/** Format-specific side of a parted zip export (plaintext export, encrypted archive). */
+export interface PartedExportFormat {
+  /** File name of the whole output (`part` null) or of one part. */
+  filename(part: { number: number; of: number } | null): string
+  /** Runs once per run after listing, before the first part (e.g. load comments, derive keys). */
+  beforeParts?(signal: AbortSignal): Promise<void>
+  entriesForPart(context: PartContext): AsyncGenerator<ZipEntry>
+  /** Clears format state for a fresh start. */
+  reset?(): void
+  /** Keeps format state of a fully saved part. */
+  commit?(): void
+  /** Drops format state of a part that was not saved. */
+  rollback?(): void
+}
+
 /**
- * Client-side "export everything for one child": lists ciphertext in keyset
- * pages, downloads and decrypts originals one at a time, and streams them into
- * a store-only zip together with a manifest. Plaintext only ever lives in this
- * tab's memory and the user's chosen output; the decrypted cache is never used.
+ * Shared engine of the parted zip exports: lists a child's photos in keyset pages, plans
+ * parts by size, streams each part through the sink, and tracks progress, pause/cancel
+ * and resume after the last fully saved part. The format decides what goes in each zip.
  */
-export function useChildExport(options: UseChildExportOptions = {}) {
+export function usePartedExport(
+  makeFormat: (runner: ExportRunner) => PartedExportFormat,
+  options: UseChildExportOptions = {},
+) {
   const authStore = useAuthStore()
-  const childStore = useChildStore()
 
   const partBytes =
     options.partBytes ?? defaultPartBytes(typeof navigator === 'undefined' ? '' : navigator.userAgent)
@@ -111,18 +157,39 @@ export function useChildExport(options: UseChildExportOptions = {}) {
       !streaming.value,
   )
 
-  let child: { id: number; name: string } | null = null
+  let child: ExportTarget | null = null
   let controller: AbortController | null = null
   let abortReason: 'cancel' | 'pause' | null = null
-  let manifestEntries: ManifestEntry[] = []
-  let usedPaths = new Set<string>()
   let partsSaved = 0
   /** Progress as of the last fully saved part; a failed part is rolled back to this. */
-  let committed = { entries: 0, failed: 0, photos: 0, bytes: 0 }
+  let committed = { failed: 0, photos: 0, bytes: 0 }
+
+  const runner: ExportRunner = {
+    child: () => child!,
+    photosInPart,
+    async withRetry(run, signal) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await run()
+        } catch (error: unknown) {
+          if (signal.aborted || attempt >= maxAttempts) throw error
+          await delay(backoffMs * 2 ** (attempt - 1), signal)
+        }
+      }
+    },
+    photoDone(bytes) {
+      photosDone.value++
+      bytesDone.value += bytes
+    },
+    photoFailed(id, error) {
+      failed.value = [...failed.value, { id, reason: error instanceof Error ? error.name : 'Error' }]
+    },
+    failures: () => failed.value,
+  }
+  const format = makeFormat(runner)
 
   function rollbackToCommitted(): void {
-    manifestEntries = manifestEntries.slice(0, committed.entries)
-    usedPaths = new Set(manifestEntries.map((entry) => entry.file.toLowerCase()))
+    format.rollback?.()
     failed.value = failed.value.slice(0, committed.failed)
     photosDone.value = committed.photos
     bytesDone.value = committed.bytes
@@ -140,7 +207,7 @@ export function useChildExport(options: UseChildExportOptions = {}) {
   }
 
   /** Lists the child's photos (ids and sizes only) so the UI can show count and size. */
-  async function prepare(target: { id: number; name: string }): Promise<void> {
+  async function prepare(target: ExportTarget): Promise<void> {
     child = target
     prepared.value = false
     errorMessage.value = null
@@ -162,21 +229,6 @@ export function useChildExport(options: UseChildExportOptions = {}) {
     }
   }
 
-  async function loadComments(signal: AbortSignal): Promise<Map<number, ExportComment[]>> {
-    const byPhoto = new Map<number, ExportComment[]>()
-    let cursor = 0
-    for (;;) {
-      const page = await listExportComments(child!.id, cursor, signal)
-      for (const comment of page.data) {
-        const list = byPhoto.get(comment.photo_id)
-        if (list) list.push(comment)
-        else byPhoto.set(comment.photo_id, [comment])
-      }
-      if (page.meta.next_after_id === null) return byPhoto
-      cursor = page.meta.next_after_id
-    }
-  }
-
   async function* photosInPart(part: PartPlan, signal: AbortSignal): AsyncGenerator<ExportPhoto> {
     let cursor = part.startAfterId
     for (;;) {
@@ -187,101 +239,6 @@ export function useChildExport(options: UseChildExportOptions = {}) {
       }
       if (page.meta.next_after_id === null) return
       cursor = page.meta.next_after_id
-    }
-  }
-
-  async function downloadWithRetry(
-    photo: ExportPhoto,
-    pek: CryptoKey,
-    signal: AbortSignal,
-  ): Promise<ArrayBuffer> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await downloadOriginalBytes(photo, pek, { signal })
-      } catch (error: unknown) {
-        if (signal.aborted || attempt >= maxAttempts) throw error
-        await delay(backoffMs * 2 ** (attempt - 1), signal)
-      }
-    }
-  }
-
-  async function* entriesForPart(
-    part: PartPlan,
-    partNumber: number,
-    totalParts: number,
-    isLast: boolean,
-    comments: Map<number, ExportComment[]>,
-    signal: AbortSignal,
-  ): AsyncGenerator<ZipEntry> {
-    const dek = await childStore.ensureDEK(child!.id)
-    const root = sanitizeFilename(child!.name) || 'export'
-    const partFiles: Array<{ file: string; id: number }> = []
-
-    for await (const photo of photosInPart(part, signal)) {
-      signal.throwIfAborted()
-      try {
-        const pek = await unwrapPEK(photo.encrypted_pek, photo.iv_pek, dek)
-        const bytes = await downloadWithRetry(photo, pek, signal)
-
-        const name = resolveFilename(photo, await decryptPhotoName(photo, pek))
-        const path = uniquePath(`${root}/photos/${yearFolder(photo)}`, name, usedPaths)
-
-        const photoComments: ManifestComment[] = []
-        for (const comment of comments.get(photo.id) ?? []) {
-          try {
-            photoComments.push({
-              author: comment.author_name,
-              created_at: comment.created_at,
-              text: await decryptText(comment.body_encrypted, comment.iv_body, pek),
-            })
-          } catch {
-            // Skip undecryptable comments rather than exporting ciphertext.
-          }
-        }
-
-        manifestEntries.push(
-          buildManifestEntry(photo, {
-            file: path,
-            part: partNumber,
-            exif: await decryptExif(photo, pek),
-            tags: await decryptTagNames(photo, dek),
-            comments: photoComments,
-          }),
-        )
-        partFiles.push({ file: path, id: photo.id })
-        photosDone.value++
-        bytesDone.value += bytes.byteLength
-
-        yield {
-          name: path,
-          input: new Uint8Array(bytes),
-          lastModified: new Date(photo.taken_at || photo.created_at),
-        }
-      } catch (error: unknown) {
-        if (signal.aborted) throw error
-        // Generic reason only: never log or store decrypted data.
-        failed.value = [
-          ...failed.value,
-          { id: photo.id, reason: error instanceof Error ? error.name : 'Error' },
-        ]
-      }
-    }
-
-    if (totalParts > 1) {
-      yield {
-        name: `${root}/part-index.json`,
-        input: JSON.stringify({ part: partNumber, of: totalParts, files: partFiles }, null, 2),
-      }
-    }
-    if (isLast) {
-      const manifest = buildManifest({
-        childName: child!.name,
-        exportedAt: new Date(),
-        parts: totalParts,
-        entries: manifestEntries,
-        failed: failed.value,
-      })
-      yield { name: `${root}/manifest.json`, input: JSON.stringify(manifest, null, 2) }
     }
   }
 
@@ -302,17 +259,16 @@ export function useChildExport(options: UseChildExportOptions = {}) {
     try {
       const sink = makeSink()
       streaming.value = sink.streaming
-      const root = sanitizeFilename(child.name) || 'export'
 
       // A streaming sink opens its save dialog now, still inside the user's click.
-      let pending = sink.streaming ? await sink.open(`${root}-export.zip`) : null
+      let pending = sink.streaming ? await sink.open(format.filename(null)) : null
 
       state.value = 'listing'
       const items = await listPlan(lastCompletedPhotoId.value, signal)
       const plan = sink.streaming
         ? planParts(items, Number.POSITIVE_INFINITY, lastCompletedPhotoId.value)
         : planParts(items, partBytes, lastCompletedPhotoId.value)
-      const comments = await loadComments(signal)
+      await format.beforeParts?.(signal)
 
       state.value = 'exporting'
       const totalParts = partsSaved + plan.length
@@ -323,15 +279,21 @@ export function useChildExport(options: UseChildExportOptions = {}) {
         const partNumber = partsSaved + 1
         partIndex.value = partNumber
         const filename = sink.streaming
-          ? `${root}-export.zip`
-          : `${root}-export-part-${pad(partNumber)}-of-${pad(totalParts)}.zip`
+          ? format.filename(null)
+          : format.filename({ number: partNumber, of: totalParts })
         const file = pending ?? (await sink.open(filename))
         pending = null
 
         try {
           await file.write(
             createZipStream(
-              entriesForPart(part, partNumber, totalParts, i === plan.length - 1, comments, signal),
+              format.entriesForPart({
+                part,
+                partNumber,
+                totalParts,
+                isLast: i === plan.length - 1,
+                signal,
+              }),
             ),
             signal,
           )
@@ -342,8 +304,8 @@ export function useChildExport(options: UseChildExportOptions = {}) {
 
         lastCompletedPhotoId.value = part.lastId
         partsSaved++
+        format.commit?.()
         committed = {
-          entries: manifestEntries.length,
           failed: failed.value.length,
           photos: photosDone.value,
           bytes: bytesDone.value,
@@ -374,10 +336,9 @@ export function useChildExport(options: UseChildExportOptions = {}) {
     partCount.value = 0
     failed.value = []
     lastCompletedPhotoId.value = 0
-    manifestEntries = []
-    usedPaths = new Set()
     partsSaved = 0
-    committed = { entries: 0, failed: 0, photos: 0, bytes: 0 }
+    committed = { failed: 0, photos: 0, bytes: 0 }
+    format.reset?.()
     await run()
   }
 
@@ -415,4 +376,124 @@ export function useChildExport(options: UseChildExportOptions = {}) {
     cancel,
     pause,
   }
+}
+
+/**
+ * Client-side "export everything for one child": lists ciphertext in keyset
+ * pages, downloads and decrypts originals one at a time, and streams them into
+ * a store-only zip together with a manifest. Plaintext only ever lives in this
+ * tab's memory and the user's chosen output; the decrypted cache is never used.
+ */
+export function useChildExport(options: UseChildExportOptions = {}) {
+  const childStore = useChildStore()
+
+  return usePartedExport((runner) => {
+    let manifestEntries: ManifestEntry[] = []
+    let usedPaths = new Set<string>()
+    let committedEntries = 0
+    let comments = new Map<number, ExportComment[]>()
+
+    const root = () => sanitizeFilename(runner.child().name) || 'export'
+
+    async function* entriesForPart({
+      part,
+      partNumber,
+      totalParts,
+      isLast,
+      signal,
+    }: PartContext): AsyncGenerator<ZipEntry> {
+      const child = runner.child()
+      const dek = await childStore.ensureDEK(child.id)
+      const partFiles: Array<{ file: string; id: number }> = []
+
+      for await (const photo of runner.photosInPart(part, signal)) {
+        signal.throwIfAborted()
+        try {
+          const pek = await unwrapPEK(photo.encrypted_pek, photo.iv_pek, dek)
+          const bytes = await runner.withRetry(
+            () => downloadOriginalBytes(photo, pek, { signal }),
+            signal,
+          )
+
+          const name = resolveFilename(photo, await decryptPhotoName(photo, pek))
+          const path = uniquePath(`${root()}/photos/${yearFolder(photo)}`, name, usedPaths)
+
+          const photoComments: ManifestComment[] = []
+          for (const comment of comments.get(photo.id) ?? []) {
+            try {
+              photoComments.push({
+                author: comment.author_name,
+                created_at: comment.created_at,
+                text: await decryptText(comment.body_encrypted, comment.iv_body, pek),
+              })
+            } catch {
+              // Skip undecryptable comments rather than exporting ciphertext.
+            }
+          }
+
+          manifestEntries.push(
+            buildManifestEntry(photo, {
+              file: path,
+              part: partNumber,
+              exif: await decryptExif(photo, pek),
+              tags: await decryptTagNames(photo, dek),
+              comments: photoComments,
+            }),
+          )
+          partFiles.push({ file: path, id: photo.id })
+          runner.photoDone(bytes.byteLength)
+
+          yield {
+            name: path,
+            input: new Uint8Array(bytes),
+            lastModified: new Date(photo.taken_at || photo.created_at),
+          }
+        } catch (error: unknown) {
+          if (signal.aborted) throw error
+          // Generic reason only: never log or store decrypted data.
+          runner.photoFailed(photo.id, error)
+        }
+      }
+
+      if (totalParts > 1) {
+        yield {
+          name: `${root()}/part-index.json`,
+          input: JSON.stringify({ part: partNumber, of: totalParts, files: partFiles }, null, 2),
+        }
+      }
+      if (isLast) {
+        const manifest = buildManifest({
+          childName: child.name,
+          exportedAt: new Date(),
+          parts: totalParts,
+          entries: manifestEntries,
+          failed: runner.failures(),
+        })
+        yield { name: `${root()}/manifest.json`, input: JSON.stringify(manifest, null, 2) }
+      }
+    }
+
+    return {
+      filename: (part) =>
+        part === null
+          ? `${root()}-export.zip`
+          : `${root()}-export-part-${pad(part.number)}-of-${pad(part.of)}.zip`,
+      async beforeParts(signal) {
+        comments = await listAllExportComments(runner.child().id, signal)
+      },
+      entriesForPart,
+      reset() {
+        manifestEntries = []
+        usedPaths = new Set()
+        committedEntries = 0
+      },
+      commit() {
+        committedEntries = manifestEntries.length
+      },
+      rollback() {
+        manifestEntries = manifestEntries.slice(0, committedEntries)
+        usedPaths = new Set(manifestEntries.map((entry) => entry.file.toLowerCase()))
+      },
+    }
+  }, options)
 }

@@ -7,6 +7,7 @@ use App\Models\Invite;
 use App\Models\Photo;
 use App\Models\StorageUsage;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -34,71 +35,76 @@ describe('PUT /api/children/{child}', function () {
     it('lets the owner update name and birth date and keeps the slug', function () {
         [$owner, $child] = childWithRole('owner');
         $slug = $child->slug;
+        $details = encryptedChildDetails();
 
         $this->actingAs($owner, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => 'Olivia', 'birth_date' => '2023-01-02'])
+            ->putJson("/api/children/{$child->id}", $details)
             ->assertOk()
-            ->assertJsonPath('data.name', 'Olivia')
-            ->assertJsonPath('data.birth_date', '2023-01-02')
+            ->assertJsonPath('data.name_enc', $details['name_enc'])
+            ->assertJsonPath('data.birth_date_enc', $details['birth_date_enc'])
             ->assertJsonPath('data.slug', $slug)
             ->assertJsonPath('data.role', 'owner')
-            ->assertJsonStructure(['data' => ['id', 'age', 'member_count', 'photo_count', 'avatar_color']]);
+            ->assertJsonMissingPath('data.name')
+            ->assertJsonMissingPath('data.age')
+            ->assertJsonStructure(['data' => ['id', 'member_count', 'photo_count', 'avatar_color']]);
 
-        $this->assertDatabaseHas('children', ['id' => $child->id, 'name' => 'Olivia', 'slug' => $slug]);
+        $this->assertDatabaseHas('children', ['id' => $child->id, 'name_enc' => $details['name_enc'], 'slug' => $slug]);
     });
 
     it('lets an admin update and can clear the birth date', function () {
         [$admin, $child] = childWithRole('admin');
 
         $this->actingAs($admin, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => 'Noah', 'birth_date' => null])
+            ->putJson("/api/children/{$child->id}", Arr::only(encryptedChildDetails(), ['name_enc', 'iv_name']))
             ->assertOk()
-            ->assertJsonPath('data.birth_date', null)
+            ->assertJsonPath('data.birth_date_enc', null)
             ->assertJsonPath('data.role', 'admin');
     });
 
     it('rejects a plain member', function () {
         [$member, $child] = childWithRole('member');
+        $details = encryptedChildDetails();
 
         $this->actingAs($member, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => 'Hacked'])
+            ->putJson("/api/children/{$child->id}", $details)
             ->assertForbidden();
 
-        expect($child->fresh()->name)->not->toBe('Hacked');
+        expect($child->fresh()->name_enc)->not->toBe($details['name_enc']);
     });
 
     it('blocks non-members and other families', function () {
         [, $child] = childWithRole('owner');
         $stranger = User::factory()->create();
         childWithRole('owner'); // unrelated family
+        $details = encryptedChildDetails();
 
         $this->actingAs($stranger, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => 'Hacked'])
+            ->putJson("/api/children/{$child->id}", $details)
             ->assertForbidden();
 
-        expect($child->fresh()->name)->not->toBe('Hacked');
+        expect($child->fresh()->name_enc)->not->toBe($details['name_enc']);
     });
 
-    it('validates name and birth date', function () {
+    it('validates the ciphertext fields', function () {
         [$owner, $child] = childWithRole('owner');
 
         $this->actingAs($owner, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => ''])
-            ->assertStatus(422)->assertJsonValidationErrors('name');
+            ->putJson("/api/children/{$child->id}", ['name_enc' => '', 'iv_name' => ''])
+            ->assertStatus(422)->assertJsonValidationErrors(['name_enc', 'iv_name']);
 
         $this->actingAs($owner, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => '<script>'])
-            ->assertStatus(422)->assertJsonValidationErrors('name');
+            ->putJson("/api/children/{$child->id}", [...encryptedChildDetails(), 'name_enc' => '<script>'])
+            ->assertStatus(422)->assertJsonValidationErrors('name_enc');
 
         $this->actingAs($owner, 'sanctum')
-            ->putJson("/api/children/{$child->id}", ['name' => 'Ok', 'birth_date' => now()->addDay()->toDateString()])
-            ->assertStatus(422)->assertJsonValidationErrors('birth_date');
+            ->putJson("/api/children/{$child->id}", [...encryptedChildDetails(), 'birth_date_enc' => '2024-03-15'])
+            ->assertStatus(422)->assertJsonValidationErrors('birth_date_enc');
     });
 
     it('requires authentication', function () {
         $child = Child::factory()->create();
 
-        $this->putJson("/api/children/{$child->id}", ['name' => 'X'])->assertUnauthorized();
+        $this->putJson("/api/children/{$child->id}", encryptedChildDetails())->assertUnauthorized();
     });
 });
 

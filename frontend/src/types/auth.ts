@@ -17,12 +17,22 @@ export interface User {
  */
 export type KeyWrapType = 'kek' | 'public_key'
 
+/** The album an invite registered the user into; the name is ciphertext (invite key). */
+export interface AcceptedChild {
+  child_id: number
+  child_slug: string
+  child_name_enc: string | null
+  iv_child_name: string | null
+}
+
 /**
  * Wrapped encryption key for a child.
  */
 export interface EncryptionKey {
   child_id: number
-  child_name: string | null
+  /** The child's name, encrypted with the child DEK. */
+  name_enc: string | null
+  iv_name: string | null
   encrypted_dek: string
   wrap_type?: KeyWrapType
   key_version: number
@@ -71,7 +81,7 @@ export interface AuthResponse {
   user: User
   token: string
   encryption_keys?: EncryptionKey[]
-  accepted_child?: { child_id: number; child_name: string; child_slug: string } | null
+  accepted_child?: AcceptedChild | null
 }
 
 /**

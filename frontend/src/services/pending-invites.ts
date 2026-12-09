@@ -3,7 +3,9 @@ import { createSharedRequest } from '@/lib/shared-request'
 
 export interface PendingInvite {
   id: number
-  child_name: string
+  child_id: number
+  child_name_enc: string | null
+  iv_child_name: string | null
   role: string
   relationship: string | null
   token: string

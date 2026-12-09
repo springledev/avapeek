@@ -17,7 +17,8 @@ vi.mock('@/services/api', () => ({
 }))
 
 vi.mock('@/crypto/encrypt', () => ({
-  encryptString: vi.fn<(text: string, dek: CryptoKey) => Promise<{ encrypted: string; iv: string }>>(),
+  encryptString:
+    vi.fn<(text: string, dek: CryptoKey) => Promise<{ encrypted: string; iv: string }>>(),
   decryptBlob: vi.fn<(buffer: ArrayBuffer, dek: CryptoKey, iv: string) => Promise<ArrayBuffer>>(),
 }))
 
@@ -100,9 +101,7 @@ function makePhoto(overrides: Partial<Photo> = {}): Photo {
     taken_at: null,
     created_at: '2026-09-01T00:00:00.000Z',
     tags: [],
-    children: [
-      { id: 1, name: 'Mia', avatar_color: null, encrypted_pek: 'pek', iv_pek: 'iv' },
-    ],
+    children: [{ id: 1, avatar_color: null, encrypted_pek: 'pek', iv_pek: 'iv' }],
     comment_count: 3,
     ...overrides,
   }
@@ -112,6 +111,10 @@ function makeChild(): Child {
   return {
     id: 1,
     slug: 'mia',
+    name_enc: 'enc',
+    iv_name: 'iv',
+    birth_date_enc: null,
+    iv_birth_date: null,
     name: 'Mia',
     birth_date: null,
     avatar_color: null,
@@ -282,7 +285,13 @@ describe('PhotoViewer', () => {
       makePhoto({
         tags: [
           { id: 11, child_id: 1, name_encrypted: 'x', iv_name: 'y', name: 'park' },
-          { id: 12, child_id: 1, name_encrypted: 'x', iv_name: 'y', name: 'first day at the big school' },
+          {
+            id: 12,
+            child_id: 1,
+            name_encrypted: 'x',
+            iv_name: 'y',
+            name: 'first day at the big school',
+          },
         ],
       })
 
